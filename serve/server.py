@@ -5661,7 +5661,8 @@ def make_handler(svc: Service):
             props = {"default_generation_settings": {"n_ctx": svc.reported_ctx(), "params": params},
                      "total_slots": max(1, int(getattr(svc.engine, "batch", 0) or 0)),   # #1004: the batch slots
                      "model_alias": svc.model, "chat_template": svc.template.source,
-                     "chat_template_caps": svc.template.caps,
+                     # a template that renders in code (DeepSeek's Ds41Template) has no probed caps: none reported
+                     "chat_template_caps": getattr(svc.template, "caps", {}),
                      "modalities": {"vision": svc.vision is not None}, "models_autoload": hasattr(svc.engine, "restart"),
                      "is_sleeping": not svc.loaded()}
             if getattr(svc.engine, "model_path", None):

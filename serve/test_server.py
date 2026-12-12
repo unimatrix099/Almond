@@ -2649,6 +2649,22 @@ class WebApp(unittest.TestCase):
         finally:
             svc.engine.max_context, svc.vision, svc.sampling_defaults, svc.shared = previous
 
+    def test_props_answers_with_a_template_without_caps(self):
+        """DeepSeek's Ds41Template renders in code and has no `caps`: /props must still answer (the CLI reads its
+        sampling defaults there), with no capabilities reported."""
+        class NoCaps:
+            source = "{# rendered in code #}"
+        original = self.svc.template
+        try:
+            self.svc.template = NoCaps()
+            code, _, body = self.get("/props")
+            self.assertEqual(code, 200)
+            props = json.loads(body)
+            self.assertEqual(props["chat_template_caps"], {})
+            self.assertIn("params", props["default_generation_settings"])
+        finally:
+            self.svc.template = original
+
     def test_props_caps_follow_the_active_template(self):
         source = self.svc.template.source
         cases = [("{# tools tool_calls reasoning_content <tool_call> <function= #}{{ messages[-1].content }}",
