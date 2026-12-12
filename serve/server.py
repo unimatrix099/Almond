@@ -3046,6 +3046,25 @@ def slot_save_dir(value, base: str | None = None) -> str:
         raise ValueError(f"slot_save_path {path} is not a directory")
     return path
 
+HISTORY_IMAGE_NOTE = "[an image was here; this model's server cannot read images]"
+
+
+def history_images_as_text(messages: list[dict]) -> list[dict]:
+    """For a server without the vision encoder: the images of earlier turns become a short note, so a conversation
+    made with a vision model (an agent's view_image, a picture the user sent) can go on with this one.  The images of
+    the last user message stay, so a request that does send a picture now still gets the error.  New lists; the
+    caller's messages are not changed."""
+    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+    out = []
+    for i, m in enumerate(messages):
+        c = m.get("content")
+        if i != last_user and isinstance(c, list) and any(item.get("type") == "image" for item in c):
+            m = {**m, "content": [{"type": "text", "text": HISTORY_IMAGE_NOTE} if item.get("type") == "image" else item
+                                  for item in c]}
+        out.append(m)
+    return out
+
+
 class Service:
     def __init__(self, engine: Engine, tokenizer, template: ChatTemplate, model_name: str = "qwen3.8-flash-next",
                  vision: Vision | None = None, sampling_defaults: dict | None = None,
@@ -3854,6 +3873,8 @@ class Service:
         the rest of the context.  `force` (forced_call): without thinking the reply starts with it, so it ends the
         prompt; with thinking, Service.run writes it once the thinking is over."""
         fetched = self._note_unreadable_tool_images(messages)
+        if self.vision is None:
+            messages = history_images_as_text(messages)
         self._req_tl.effort = self.effort_tag(kwargs)       # the request's lines in the server window carry it
         ids = self.encode_prompt(messages, tools, kwargs)
         if force and kwargs.get("enable_thinking", True) is False:

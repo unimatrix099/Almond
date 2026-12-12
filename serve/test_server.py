@@ -4932,3 +4932,27 @@ class UntimedReads(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryImagesWithoutVision(unittest.TestCase):
+    """A server without the vision encoder keeps a conversation going whose earlier turns hold pictures."""
+
+    def test_earlier_images_become_a_note_and_the_last_user_turn_keeps_its_own(self):
+        from serve.server import history_images_as_text, HISTORY_IMAGE_NOTE
+        img = {"type": "image", "source": "/tmp/x.png"}
+        messages = [{"role": "user", "content": [{"type": "text", "text": "look"}, img]},
+                    {"role": "assistant", "content": "a cat"},
+                    {"role": "user", "content": [{"type": "text", "text": "[Almond] view_image"}, img]},
+                    {"role": "assistant", "content": "done"},
+                    {"role": "user", "content": [{"type": "text", "text": "and this?"}, img]}]
+        out = history_images_as_text(messages)
+        self.assertEqual(out[0]["content"], [{"type": "text", "text": "look"}, {"type": "text", "text": HISTORY_IMAGE_NOTE}])
+        self.assertEqual(out[2]["content"][1], {"type": "text", "text": HISTORY_IMAGE_NOTE})
+        self.assertEqual(out[4]["content"][1], img)                     # the new picture: still refused later
+        self.assertEqual(messages[0]["content"][1], img)                # the caller's list is not changed
+
+    def test_a_conversation_without_images_is_unchanged(self):
+        from serve.server import history_images_as_text
+        messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"},
+                    {"role": "user", "content": [{"type": "text", "text": "again"}]}]
+        self.assertEqual(history_images_as_text(messages), messages)
