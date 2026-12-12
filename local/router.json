@@ -11,7 +11,7 @@
     {"model": "hy4", "config": "local/hy4-256k-local.json"},
     {"model": "inkling"},
     {"model": "inkling", "config": "local/inkling-1m-local.json"},
-    {"model": "ds41", "config": "local/ds41-antirez-local.json"}
+    {"model": "ds41", "config": "local/ds41-antirez-local-vision.json"}
   ],
   "default": "glm"
 }
