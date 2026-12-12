@@ -206,6 +206,10 @@ On this pack it re-types the 84 Q8_0 matrices (`attn_q_a`, `attn_kv`; 0.39 -> 0.
 
 The same within the spread, ppl +0.003: the configuration keeps it (0.09 GB of VRAM).
 
+Taken out of every DeepSeek configuration on 2026-12-12: no speed gain was measured (the table above), it frees
+0.09 GB (about 10 of 2,083 experts) and it costs KL 0.018 / 94.7% the same top-1 on Lucebox. It stays an opt-in
+switch. On antirez's Q2 it re-typed 321 matrices (7.59 -> 5.86 GB), so its speed above was measured with it on.
+
 ## Where a token goes (2026-10-26)
 
 `ALMOND_DEC_PROF=1` / `DS4_TIER_PROF=1` / `ALMOND_POOL_PROF=1`, ms per token (`local/sweep-prof-rco/`):

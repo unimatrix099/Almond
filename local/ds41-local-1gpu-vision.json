@@ -60,7 +60,6 @@
     "ALMOND_VRAM_BG": "1",
     "ALMOND_DENSE_NOCONT": "1",
     "ALMOND_DENSE_ALIAS": "1",
-    "ALMOND_DENSE_REQUANT": "q6_K",
     "ALMOND_SERVE_STEP_MAX": "96",
     "ALMOND_SUM_ZEROCOPY": "1",
     "DS41_META": "local/rco-iq2xxs-meta/meta.gguf",
@@ -70,7 +69,8 @@
     "ALMOND_ROUTER_FUSE": "1",
     "ALMOND_SHEXP_FUSE": "1",
     "ALMOND_FINISH_ALIAS": "1",
-    "GGML_CUDA_Q8_REUSE": "1", "ALMOND_KV_GATHER": "1",
+    "GGML_CUDA_Q8_REUSE": "1",
+    "ALMOND_KV_GATHER": "1",
     "ALMOND_EXPERT_MAP": "local/expert-map-ds41-1gpu-vision.json",
     "ALMOND_H2D_COUNTER": "local/h2d-ds41-1gpu-vision.counter"
   },
