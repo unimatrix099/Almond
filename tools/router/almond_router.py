@@ -22,7 +22,9 @@ import argparse
 import http.client
 import json
 import os
+import select
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -291,15 +293,50 @@ def make_handler(models: Models, api_keys: list, autoload: bool):
                 return False
             return True
 
+        def _watch_client(self, c, done: threading.Event, gone: threading.Event) -> None:
+            """While the model's server has not answered yet (a non-streamed request sends nothing until its end), watch
+            the client's socket every 0.5 s: at EOF the client hung up, so the connection to the model's server is shut
+            down too, and that server's own hang-up watch (serve/server.py, _watch_client) stops the generation.
+            Without this a dropped request kept the engine busy to its last token."""
+            sock = self.connection
+
+            def watch():
+                while not done.wait(0.5):
+                    try:
+                        readable, _, _ = select.select([sock], [], [], 0)
+                        hung_up = bool(readable) and sock.recv(1, socket.MSG_PEEK) == b""
+                    except (ConnectionError, TimeoutError):
+                        hung_up = True
+                    except (OSError, ValueError):
+                        return
+                    if hung_up:
+                        gone.set()
+                        try:
+                            if c.sock is not None:
+                                c.sock.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                        return
+
+            threading.Thread(target=watch, daemon=True, name="almond-router-client-watch").start()
+
         def _forward(self, body: bytes):
             headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP and k.lower() != "host"}
             models.enter()
             try:
                 c = http.client.HTTPConnection("127.0.0.1", models.child_port, timeout=3600)
+                done = threading.Event()
+                gone = threading.Event()
                 try:
                     c.request(self.command, self.path, body=body or None, headers=headers)
-                    r = c.getresponse()
+                    self._watch_client(c, done, gone)
+                    try:
+                        r = c.getresponse()
+                    finally:
+                        done.set()
                 except OSError as e:
+                    if gone.is_set():                       # the client hung up while the model was answering
+                        return
                     self._json(502, {"error": {"message": f"the model's server did not answer: {e}"}})
                     return
                 self.send_response(r.status)
