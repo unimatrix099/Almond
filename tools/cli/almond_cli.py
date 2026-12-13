@@ -1438,7 +1438,7 @@ COMPACT_HEAD = "[Notes on the earlier part of this conversation, which was short
 COMPACT_TAIL = "\n[End of the notes; the latest messages follow as they were]"
 
 
-def _tool(name, doc, **params):
+def _tool(name, doc, /, **params):   # positional-only: a tool may have a parameter called name (symbols)
     req = [k for k, v in params.items() if not v.pop("optional", False)]
     return {"type": "function", "function": {"name": name, "description": doc, "parameters": {
         "type": "object", "properties": params, "required": req}}}

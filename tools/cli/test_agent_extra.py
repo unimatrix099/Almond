@@ -45,6 +45,13 @@ class Tools(unittest.TestCase):
         self.assertFalse(set(names) & set(AX.EXTRA_NAMES))
         self.assertEqual(cli.Agent().run({"name": "grep", "arguments": '{"pattern": "x"}'}), "error: no tool grep")
 
+    def test_every_tool_listed_together(self):
+        """--tools all: the whole list builds (symbols has a parameter called name, like _tool's own)."""
+        names = [t["function"]["name"] for t in self.ag.tools()]
+        self.assertTrue(set(AX.EXTRA_NAMES) - {"view_image"} <= set(names))
+        sym = next(t for t in self.ag.tools() if t["function"]["name"] == "symbols")
+        self.assertIn("name", sym["function"]["parameters"]["properties"])
+
     def test_grep_glob(self):
         out = self.call("grep", pattern="beta|x =")
         self.assertIn("a.txt:2:beta 100", out)
