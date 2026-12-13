@@ -1,0 +1,4 @@
+ALMOND_VRAM_BG_WIN=4 rep 0: read 16701 -> 19.7 tok/s (hit 0.688)  read 365 -> 19.4 tok/s (hit 0.714)  read 400 -> 23.3 tok/s (hit 0.808)  read 362 -> 23.5 tok/s (hit 0.827)
+ALMOND_VRAM_BG_WIN=64 rep 0: read 16701 -> 20.0 tok/s (hit 0.716)  read 365 -> 20.8 tok/s (hit 0.745)  read 400 -> 20.6 tok/s (hit 0.776)  read 362 -> 23.4 tok/s (hit 0.817)
+ALMOND_VRAM_BG_WIN=4 rep 1: read 16701 -> 20.5 tok/s (hit 0.71)  read 365 -> 22.7 tok/s (hit 0.786)  read 400 -> 24.4 tok/s (hit 0.834)  read 362 -> 20.7 tok/s (hit 0.807)
+ALMOND_VRAM_BG_WIN=64 rep 1: read 16701 -> 19.4 tok/s (hit 0.703)  read 365 -> 19.9 tok/s (hit 0.7)  read 400 -> 22.7 tok/s (hit 0.8)  read 362 -> 22.8 tok/s (hit 0.803)

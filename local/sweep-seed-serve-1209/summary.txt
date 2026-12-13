@@ -1,0 +1,4 @@
+ALMOND_VRAM_CONV=0 rep 0: read 16701 -> 19.4 tok/s (hit 0.703)  read 365 -> 19.9 tok/s (hit 0.7)  read 400 -> 22.6 tok/s (hit 0.8)  read 362 -> 22.8 tok/s (hit 0.803)
+ALMOND_VRAM_CONV=1000 rep 0: read 16701 -> 16.8 tok/s (hit 0.722)  read 365 -> 19.6 tok/s (hit 0.713)  read 400 -> 21.6 tok/s (hit 0.778)  read 362 -> 22.2 tok/s (hit 0.807)
+ALMOND_VRAM_CONV=0 rep 1: read 16701 -> 19.8 tok/s (hit 0.708)  read 365 -> 20.1 tok/s (hit 0.713)  read 400 -> 21.7 tok/s (hit 0.763)  read 362 -> 23.1 tok/s (hit 0.82)
+ALMOND_VRAM_CONV=1000 rep 1: read 16701 -> 16.8 tok/s (hit 0.722)  read 365 -> 19.4 tok/s (hit 0.713)  read 400 -> 21.8 tok/s (hit 0.778)  read 362 -> 22.2 tok/s (hit 0.807)

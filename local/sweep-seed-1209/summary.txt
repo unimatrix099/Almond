@@ -1,0 +1,13 @@
+base-r1                      huge17k        diff=1    decode: 128 tokens in 5.90 s = 21.51 tok/s; experts 18696 hit / 8973 cpu / 0 pcie / 136 file (67.6% VRAM hits), cpu 1634 ms, file 198 ms; spec reads 0 issued / 0 used; pr
+base-r1                      sposi          diff=6    decode: 300 tokens in 11.41 s = 26.20 tok/s; experts 57014 hit / 10852 cpu / 0 pcie / 94 file (84.0% VRAM hits), cpu 1911 ms, file 131 ms; spec reads 0 issued / 0 used; p
+conv-r1                      huge17k        diff=1    decode: 128 tokens in 5.52 s = 22.99 tok/s; experts 20531 hit / 3687 cpu / 0 pcie / 471 file (84.8% VRAM hits), cpu 689 ms, file 626 ms; spec reads 0 issued / 0 used; pre
+conv-r1                      sposi          diff=5    decode: 300 tokens in 10.97 s = 27.27 tok/s; experts 54873 hit / 8768 cpu / 0 pcie / 229 file (86.2% VRAM hits), cpu 1576 ms, file 341 ms; spec reads 0 issued / 0 used; p
+base-r2                      huge17k        diff=1    decode: 128 tokens in 6.06 s = 20.95 tok/s; experts 18693 hit / 8993 cpu / 0 pcie / 137 file (67.5% VRAM hits), cpu 1585 ms, file 206 ms; spec reads 0 issued / 0 used; pr
+base-r2                      sposi          diff=7    decode: 300 tokens in 11.49 s = 26.02 tok/s; experts 57023 hit / 10846 cpu / 0 pcie / 93 file (84.0% VRAM hits), cpu 1965 ms, file 172 ms; spec reads 0 issued / 0 used; p
+conv-r2                      huge17k        diff=1    decode: 128 tokens in 5.67 s = 22.40 tok/s; experts 20531 hit / 3687 cpu / 0 pcie / 471 file (84.8% VRAM hits), cpu 705 ms, file 637 ms; spec reads 0 issued / 0 used; pre
+conv-r2                      sposi          diff=6    decode: 300 tokens in 10.95 s = 27.31 tok/s; experts 54871 hit / 8776 cpu / 0 pcie / 229 file (86.2% VRAM hits), cpu 1581 ms, file 322 ms; spec reads 0 issued / 0 used; p
+base-r3                      huge17k        diff=1    decode: 128 tokens in 7.12 s = 17.85 tok/s; experts 18655 hit / 9029 cpu / 0 pcie / 138 file (67.4% VRAM hits), cpu 1623 ms, file 649 ms; spec reads 0 issued / 0 used; pr
+base-r3                      sposi          diff=6    decode: 300 tokens in 12.53 s = 23.86 tok/s; experts 57014 hit / 10852 cpu / 0 pcie / 94 file (84.0% VRAM hits), cpu 1934 ms, file 145 ms; spec reads 0 issued / 0 used; p
+conv-r3                      huge17k        diff=1    decode: 128 tokens in 5.68 s = 22.34 tok/s; experts 20531 hit / 3687 cpu / 0 pcie / 471 file (84.8% VRAM hits), cpu 699 ms, file 612 ms; spec reads 0 issued / 0 used; pre
+conv-r3                      sposi          diff=6    decode: 300 tokens in 10.91 s = 27.39 tok/s; experts 54871 hit / 8776 cpu / 0 pcie / 229 file (86.2% VRAM hits), cpu 1580 ms, file 308 ms; spec reads 0 issued / 0 used; p
+ABDONE

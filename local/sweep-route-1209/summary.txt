@@ -1,0 +1,6 @@
+log                          huge17k        diff=1    decode: 128 tokens in 6.08 s = 20.90 tok/s; experts 17251 hit / 8983 cpu / 0 pcie / 199 file (65.8% VRAM hits), cpu 1637 ms, file 293 ms; spec reads 0 issued / 0 used; pr
+dlog                         huge17k        diff=1    decode: 128 tokens in 6.83 s = 18.59 tok/s; experts 17272 hit / 8926 cpu / 0 pcie / 196 file (65.9% VRAM hits), cpu 1684 ms, file 340 ms; spec reads 0 issued / 0 used; pr
+dlog                         sposi          diff=5    decode: 300 tokens in 12.29 s = 24.34 tok/s; experts 55406 hit / 10582 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1925 ms, file 290 ms; spec reads 0 issued / 0 used; 
+dlog                         huge17k        diff=1    decode: 128 tokens in 6.12 s = 20.75 tok/s; experts 17210 hit / 9010 cpu / 0 pcie / 193 file (65.6% VRAM hits), cpu 1672 ms, file 278 ms; spec reads 0 issued / 0 used; pr
+dlog                         sposi          diff=5    decode: 300 tokens in 11.25 s = 26.57 tok/s; experts 55406 hit / 10581 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1935 ms, file 308 ms; spec reads 0 issued / 0 used; 
+conv                         huge17k        diff=1    decode: 128 tokens in 5.68 s = 22.38 tok/s; experts 20531 hit / 3687 cpu / 0 pcie / 471 file (84.8% VRAM hits), cpu 753 ms, file 626 ms; spec reads 0 issued / 0 used; pre

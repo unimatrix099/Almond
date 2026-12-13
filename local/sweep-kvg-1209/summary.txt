@@ -1,0 +1,13 @@
+base-r1                      huge17k        diff=1    decode: 128 tokens in 6.28 s = 20.21 tok/s; experts 17200 hit / 9036 cpu / 0 pcie / 201 file (65.6% VRAM hits), cpu 1591 ms, file 287 ms; spec reads 0 issued / 0 used; pr
+base-r1                      sposi          diff=5    decode: 300 tokens in 11.59 s = 25.81 tok/s; experts 55406 hit / 10581 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1890 ms, file 272 ms; spec reads 0 issued / 0 used; 
+kvg-r1                       huge17k        diff=1    decode: 128 tokens in 7.76 s = 16.36 tok/s; experts 17254 hit / 8981 cpu / 0 pcie / 194 file (65.8% VRAM hits), cpu 1587 ms, file 295 ms; spec reads 0 issued / 0 used; pr
+kvg-r1                       sposi          diff=7    decode: 300 tokens in 11.90 s = 25.14 tok/s; experts 55269 hit / 10595 cpu / 0 pcie / 191 file (83.9% VRAM hits), cpu 1900 ms, file 282 ms; spec reads 0 issued / 0 used; 
+base-r2                      huge17k        diff=1    decode: 128 tokens in 6.37 s = 19.94 tok/s; experts 17315 hit / 8955 cpu / 0 pcie / 197 file (65.9% VRAM hits), cpu 1644 ms, file 298 ms; spec reads 0 issued / 0 used; pr
+base-r2                      sposi          diff=5    decode: 300 tokens in 11.53 s = 25.94 tok/s; experts 55406 hit / 10585 cpu / 0 pcie / 186 file (84.0% VRAM hits), cpu 1874 ms, file 263 ms; spec reads 0 issued / 0 used; 
+kvg-r2                       huge17k        diff=1    decode: 128 tokens in 6.27 s = 20.26 tok/s; experts 17144 hit / 9011 cpu / 0 pcie / 194 file (65.5% VRAM hits), cpu 1630 ms, file 301 ms; spec reads 0 issued / 0 used; pr
+kvg-r2                       sposi          diff=5    decode: 300 tokens in 13.60 s = 21.98 tok/s; experts 55406 hit / 10582 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1898 ms, file 275 ms; spec reads 0 issued / 0 used; 
+base-r3                      huge17k        diff=1    decode: 128 tokens in 6.23 s = 20.38 tok/s; experts 17164 hit / 9021 cpu / 0 pcie / 199 file (65.5% VRAM hits), cpu 1581 ms, file 287 ms; spec reads 0 issued / 0 used; pr
+base-r3                      sposi          diff=7    decode: 300 tokens in 12.22 s = 24.48 tok/s; experts 55385 hit / 10603 cpu / 0 pcie / 180 file (83.9% VRAM hits), cpu 1840 ms, file 642 ms; spec reads 0 issued / 0 used; 
+kvg-r3                       huge17k        diff=1    decode: 128 tokens in 6.07 s = 20.91 tok/s; experts 17220 hit / 8988 cpu / 0 pcie / 196 file (65.7% VRAM hits), cpu 1622 ms, file 292 ms; spec reads 0 issued / 0 used; pr
+kvg-r3                       sposi          diff=5    decode: 300 tokens in 11.08 s = 27.00 tok/s; experts 55406 hit / 10582 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1899 ms, file 262 ms; spec reads 0 issued / 0 used; 
+ABDONE

@@ -1,0 +1,5 @@
+cs                           sposi          diff=0    decode: 40 tokens in 3.06 s = 12.76 tok/s; experts 6434 hit / 2458 cpu / 0 pcie / 23 file (72.4% VRAM hits), cpu 430 ms, file 653 ms; spec reads 0 issued / 0 used; prefet
+fa                           sposi          diff=5    decode: 300 tokens in 25.39 s = 11.78 tok/s; experts 55406 hit / 10581 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 1960 ms, file 5991 ms; spec reads 0 issued / 0 used;
+base                         sposi          diff=7    decode: 300 tokens in 22.77 s = 13.13 tok/s; experts 55269 hit / 10594 cpu / 0 pcie / 191 file (83.9% VRAM hits), cpu 2079 ms, file 2572 ms; spec reads 0 issued / 0 used;
+q8fa-r1                      sposi          diff=7    decode: 300 tokens in 24.08 s = 12.42 tok/s; experts 55269 hit / 10594 cpu / 0 pcie / 191 file (83.9% VRAM hits), cpu 2100 ms, file 5473 ms; spec reads 0 issued / 0 used;
+q8fa-r2                      sposi          diff=5    decode: 300 tokens in 23.21 s = 12.88 tok/s; experts 55406 hit / 10581 cpu / 0 pcie / 187 file (84.0% VRAM hits), cpu 2051 ms, file 5150 ms; spec reads 0 issued / 0 used;
