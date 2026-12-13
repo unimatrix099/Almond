@@ -52,8 +52,18 @@ CHAT_HELP = """  /help  /quit  /models  /model NAME  /think [LEVEL]  /nothink  /
   /clear             clear the screen only: the conversation and its context go on
   /save [NAME]  /sessions  /load N|NAME  /rename NAME  /delete N|NAME
                      the conversations saved in local/chats/ (on /new and on leaving too); ./almond -c resumes the
-                     last one, and a conversation the engine still keeps is not read again
-  /retry  /undo  /edit   the last answer again; drop the last exchange; drop it and edit your message again
+                     last one, and a conversation the engine still keeps is not read again; /delete and /rename
+                     take its /compact copies along
+  /retry  /undo  /edit   the last answer again; drop the last exchange; drop it and edit your message again (your
+                     own last message: never a /compact's summary or Almond's notes)
+  /history [N|TEXT]  the conversation in a full-screen viewer, with what /compact replaced (its copies in
+                     local/chats/compacted/): a band per turn, the model and time of each answer (since 2026-12-13),
+                     a band where each compaction cut and the summary the model got; the bottom line says the turn on
+                     screen and whether the model still sees it. Arrows, PgUp/PgDn, g/G, / search, n/N, q back.
+                     N: the last N turns; TEXT: the turns that hold it
+  /history add N [M-K ...] [full]  /history drop
+                     turns sent back with your next message, marked as brought back (in the viewer: i, or I with
+                     the tools' output, cut at 4,000 characters each); drop takes them out
   /export [FILE]     the conversation as Markdown
   /cd DIR            the agent's working directory
   /set [KEY VALUE]   sampling: temp, top_p, top_k, min_p, repeat_penalty, presence_penalty, seed, max_tokens

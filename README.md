@@ -272,8 +272,16 @@ two-line chat batch answered "4" and "Roma".
   tokens (0.44 s), the conversation went from ~6,700 to ~1,700 tokens, and the next answer still knew the first
   question, the files read (with their line ranges) and the answer given. A
   conversation the engine still keeps is not read again.
-- `/retry`, `/undo`, `/edit` (the last exchange: again, dropped, your message back to edit), `/export [FILE]`
-  (Markdown), `/status`, `/cd DIR` (the agent's directory).
+- `/retry`, `/undo`, `/edit` (your own last exchange - never a compaction's summary or Almond's notes: again,
+  dropped, your message back to edit), `/export [FILE]` (Markdown), `/status`, `/cd DIR` (the agent's directory).
+- `/history`: the conversation in a full-screen viewer inside the chat, with the turns `/compact` replaced (read from
+  `local/chats/compacted/`): a band per turn, each answer's model and time (recorded since 2026-12-13, never sent to
+  the server), a band where each compaction cut followed by the summary the model got, and a bottom line with the turn
+  on screen and whether the model still sees it; arrows, PgUp/PgDn, `g`/`G`, `/` search, `n`/`N`, `q`.
+  `/history N` the last N turns, `/history TEXT` the turns that hold it. `i` in the viewer (`I` with the tools'
+  output, 4,000 characters each), or `/history add N [M-K] [full]`, sends turns back with the next message, marked as
+  brought back; `/history drop` takes them out. `/delete`, `/rename` and `--clear-chats` take a conversation's
+  compacted copies along.
 - `/models`, `/model NAME` (switches through the router), `/read FILE`, `/system TEXT`, `/ctx`, `/hide`, `/show`;
   `/` alone lists the commands, Tab completes them (with what each does) and their arguments; a line ending in `\`
   goes on, `"""` opens a block, a pasted block of lines is one message (sent on Enter); Ctrl+C stops an answer.
@@ -494,7 +502,7 @@ keeps its conversations in `local/glm-slots` (`ALMOND_GLM_SLOT_KEEP`, docs/MODEL
 parks up to 4 conversations in RAM (8 GiB at most, sized from the free RAM; `--conversation-cache-mib`) and resumes the
 one a request continues.
 `./almond --sessions` shows those folders and their size (the engines' own caches, files named by a hash of their
-prompt, which a server reuses by itself when a conversation comes back; the chats to resume are `./almond --chats`, `./almond --clear-chats [-m MODEL]` moves them to the trash), `./almond --clear-sessions` moves them to the trash (`-m qwen` only Qwen's, likewise `deepseek`, `glm`; with no
+prompt, which a server reuses by itself when a conversation comes back; the chats to resume are `./almond --chats`, `./almond --clear-chats [-m MODEL]` moves them to the trash, with their copies in `local/chats/compacted/`), `./almond --clear-sessions` moves them to the trash (`-m qwen` only Qwen's, likewise `deepseek`, `glm`; with no
 engine running), and `--monitor` shows them too.
 
 ## Power-tune (optional, root)
