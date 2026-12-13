@@ -4450,7 +4450,10 @@ def monitor_text(m: dict, model: dict | None = None) -> str:
     if gpus:
         for g in gpus:
             lines.append(f"GPU {g.get('index')}      {_f(g.get('util'))}%  VRAM {gb(g.get('mem_used'))} GB  "
-                         f"{_f(g.get('temp'))} °C" + (f"  {_f(g.get('power'))} W" if g.get("power") is not None else ""))
+                         f"{_f(g.get('temp'))} °C" + (f"  {_f(g.get('power'))} W" if g.get("power") is not None else "")
+                         + (f"  {pcie_plain(g.get('pcie'))}" if g.get("pcie") else ""))
+    elif hw.get("gpu_pcie"):
+        lines.append(f"GPU        {pcie_plain(hw.get('gpu_pcie'))}")
     lines.append(f"GPUs       {_f(hw.get('gpu_util'))}%  VRAM {gb(hw.get('gpu_mem_used'))} / {gb(hw.get('gpu_mem_total'))} GB  "
                  f"{_f(hw.get('gpu_temp'))} °C  {_f(hw.get('gpu_power'))} W"
                  + (f" of {_f(hw.get('gpu_power_limit'))}" if hw.get("gpu_power_limit") else "")
@@ -4875,6 +4878,12 @@ def _clip_paste() -> tuple[str, str]:
     if data:
         return _paste_text(data.decode("utf-8", "replace").replace("\r\n", "\n")), ""
     return "", "the clipboard is empty"
+
+
+def pcie_plain(p: dict) -> str:
+    """--monitor --plain: a card's PCIe link, red when below what it and its slot can do (serve/telemetry.py)."""
+    t = f"PCIe {p.get('gen')}.0 x{p.get('width')}"
+    return f"{RED}{t} (below its {p.get('max_gen')}.0 x{p.get('max_width')}){RESET}" if p.get("degraded") else t
 
 
 def take_images(text: str) -> list[str]:

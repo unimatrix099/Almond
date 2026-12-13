@@ -77,6 +77,18 @@ def engine_text(m: dict) -> str:
     return "\n".join(lines)
 
 
+def pcie_text(p: dict | None, color: bool = True) -> str:
+    """A card's link to the CPU (serve/telemetry.py pcie_link): "PCIe 4.0 x16", red with its best when it trained
+    lower (a reboot left card 0 at PCIe 1.0 on 2026-12-13: every decode at half speed)."""
+    if not p:
+        return ""
+    t = f"PCIe {p.get('gen')}.0 x{p.get('width')}"
+    if p.get("degraded"):
+        t += f" (below its {p.get('max_gen')}.0 x{p.get('max_width')})"
+        return f"[bold red]{t}[/]" if color else t
+    return t
+
+
 def hardware_text(m: dict) -> str:
     hw, st = m.get("hardware") or {}, m.get("hardware_static") or {}
     lines = []
@@ -84,7 +96,10 @@ def hardware_text(m: dict) -> str:
     for i, g in enumerate(hw.get("gpus") or []):
         lines.append(f"GPU {g.get('index')}  {_f(g.get('util')):>3}%  VRAM {_gb(g.get('mem_used')):>5} GB  "
                      f"{_f(g.get('temp')):>3} °C" + (f"  {_f(g.get('power')):>3} W" if g.get("power") is not None else "")
+                     + (f"  {pcie_text(g.get('pcie'))}" if g.get("pcie") else "")
                      + (f"  H2D {_f(h2d[i], 1):>5} MB/s" if i < len(h2d) else ""))
+    if not hw.get("gpus") and hw.get("gpu_pcie"):
+        lines.append(f"GPU    {pcie_text(hw.get('gpu_pcie'))}")
     lines.append(f"GPUs   {_f(hw.get('gpu_util'))}%  VRAM {_gb(hw.get('gpu_mem_used'))} / {_gb(hw.get('gpu_mem_total'))} GB"
                  f"  {_f(hw.get('gpu_power'))} W" + (f" of {_f(hw.get('gpu_power_limit'))}" if hw.get("gpu_power_limit") else ""))
     if hw.get("gpu_pcie_width"):

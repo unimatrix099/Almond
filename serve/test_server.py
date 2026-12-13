@@ -3882,7 +3882,7 @@ class AmdTelemetry(unittest.TestCase):
                 self.assertTrue(g.ok())
                 self.assertEqual(g.name(), "AMD Radeon AI PRO R9700")
                 self.assertEqual(g.read(), {"util": 37, "mem_used": 2 << 30, "mem_total": 32 << 30, "temp": 51.0,
-                                            "power": 85.0, "power_limit": 300.0})
+                                            "power": 85.0, "power_limit": 300.0, "pcie": None})   # no link files in this tree
                 r = telemetry.gpu_reader(1, amd=True).read()
                 self.assertEqual((r["util"], r["temp"], r["power"]), (99, 64.0, 120.0))     # power1_input
                 self.assertEqual(telemetry.free_vram_mib(0, amd=True), 30 << 10)
@@ -4956,3 +4956,35 @@ class HistoryImagesWithoutVision(unittest.TestCase):
         messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"},
                     {"role": "user", "content": [{"type": "text", "text": "again"}]}]
         self.assertEqual(history_images_as_text(messages), messages)
+
+
+class PcieLink(unittest.TestCase):
+    """serve/telemetry.py pcie_link: the slowest link from a card to its root port, degraded when it trained low."""
+
+    def tree(self, d, links):
+        """links: [(name, cur_gen_speed, cur_width, max_speed, max_width)] from the root port down to the card."""
+        path = os.path.join(d, "pci0000:00")
+        for name, cs, cw, ms, mw in links:
+            path = os.path.join(path, name)
+            os.makedirs(path)
+            for f, v in (("current_link_speed", f"{cs} GT/s PCIe"), ("current_link_width", cw),
+                         ("max_link_speed", f"{ms} GT/s PCIe"), ("max_link_width", mw)):
+                with open(os.path.join(path, f), "w") as fh:
+                    fh.write(f"{v}\n")
+        return path
+
+    def test_trained_low_is_degraded_and_a_narrow_slot_is_not(self):
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            # card 0 as on 2026-12-13: its upstream port at 2.5 GT/s under a Gen4 root port
+            card0 = self.tree(d, [("0000:00:01.1", "2.5", 16, "32.0", 16), ("0000:01:00.0", "2.5", 16, "16.0", 16),
+                                  ("0000:02:00.0", "16.0", 16, "16.0", 16), ("0000:03:00.0", "16.0", 16, "16.0", 16)])
+            p = telemetry.pcie_link(card0)
+            self.assertEqual((p["gen"], p["width"], p["max_gen"], p["max_width"], p["degraded"]), (1, 16, 4, 16, True))
+        with tempfile.TemporaryDirectory() as d:
+            # card 1 behind a chipset x2 port: x2 is its best
+            card1 = self.tree(d, [("0000:00:02.1", "16.0", 2, "16.0", 2), ("0000:14:00.0", "16.0", 2, "16.0", 16),
+                                  ("0000:15:00.0", "16.0", 16, "16.0", 16), ("0000:16:00.0", "16.0", 16, "16.0", 16)])
+            p = telemetry.pcie_link(card1)
+            self.assertEqual((p["gen"], p["width"], p["max_width"], p["degraded"]), (4, 2, 2, False))
+        self.assertIsNone(telemetry.pcie_link("/nonexistent/device"))

@@ -133,6 +133,53 @@ def amd_device_dir(index, sysfs=None):
     return dev if os.path.isdir(dev) else None
 
 
+PCIE_GEN = {"2.5": 1, "5.0": 2, "5": 2, "8.0": 3, "8": 3, "16.0": 4, "16": 4, "32.0": 5, "32": 5, "64.0": 6, "64": 6}
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _link(dev):
+    """A PCI device's link from sysfs: (gen, width, max gen, max width), or None."""
+    cur, mx = _read(os.path.join(dev, "current_link_speed")), _read(os.path.join(dev, "max_link_speed"))
+    w, mw = _read(os.path.join(dev, "current_link_width")), _read(os.path.join(dev, "max_link_width"))
+    try:
+        return (PCIE_GEN[cur.split()[0]], int(w), PCIE_GEN[mx.split()[0]], int(mw))
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def pcie_link(dev):
+    """The slowest PCIe link between a card and the CPU: {"gen", "width", "max_gen", "max_width", "degraded"}, or None.
+    Every device from the card up to its root port is looked at; a link's best is the lower of its two ends' maxima (a
+    card in an x2 slot is x2 at best, so x2 is not degraded).  A card that trained low at boot (2026-12-13: card 0 at
+    PCIe 1.0 x16 instead of 4.0, every decode at half speed) shows as degraded."""
+    try:
+        path = os.path.realpath(dev)
+    except (OSError, TypeError):
+        return None
+    worst = None
+    while True:
+        parent = os.path.dirname(path)
+        if not os.path.basename(path)[:4].isalnum() or os.path.basename(parent).startswith("pci") or parent == path:
+            break
+        me, up = _link(path), _link(parent)
+        if me and up:
+            gen, width = me[0], me[1]
+            best_gen, best_width = min(me[2], up[2]), min(me[3], up[3])
+            rate = (gen or 0) * (width or 0)
+            if worst is None or rate < worst[0]:
+                worst = (rate, {"gen": gen, "width": width, "max_gen": best_gen, "max_width": best_width,
+                                "degraded": gen < best_gen or width < best_width})
+        path = parent
+    return worst[1] if worst else None
+
+
 class _Amd:
     """#301: an AMD card's readings from the amdgpu driver's sysfs files (Linux; no ROCm library needed), with _Nvml's
     interface: load (gpu_busy_percent), VRAM (mem_info_vram_used / _total), and from its hwmon folder the temperature
@@ -179,6 +226,7 @@ class _Amd:
             out["power"] = p / 1e6 if p is not None else None
             cap = self._int(os.path.join(self.hwmon, "power1_cap"))
             out["power_limit"] = cap / 1e6 if cap is not None else None
+        out["pcie"] = pcie_link(self.dev)
         return out
 
 
@@ -331,7 +379,8 @@ class Telemetry:
                 t = vals("temp")
                 g["temp"] = max(t) if t else None
                 s["gpus"] = [{"index": i, "util": r.get("util"), "mem_used": r.get("mem_used"),
-                              "mem_total": r.get("mem_total"), "temp": r.get("temp"), "power": r.get("power")}
+                              "mem_total": r.get("mem_total"), "temp": r.get("temp"), "power": r.get("power"),
+                              "pcie": r.get("pcie")}
                              for i, r in reads]
             s.update({f"gpu_{k}": v for k, v in g.items()})
         if self.ps:

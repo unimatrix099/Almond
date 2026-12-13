@@ -12,7 +12,11 @@ map between "since the start" and "since the last request".
 
 - The state (reading the prompt, generating, idle, queued requests) and the context used against the window.
 - engine: experts in VRAM, drafts, images, the conversation cache, the totals since the server started.
-- hardware: each GPU (use, VRAM, temperature, power), PCIe, CPU, RAM, disk.
+- hardware: each GPU (use, VRAM, temperature, power, its PCIe link), PCIe, CPU, RAM, disk. The link is the slowest
+  one between the card and its root port (`serve/telemetry.py` `pcie_link`, AMD cards, from sysfs), red when it is
+  below what the card and its slot can do: on 2026-12-13 a reboot left card 0 at PCIe 1.0 x16 instead of 4.0 and
+  every decode ran at half speed (the step's finish 1.3 -> 26 ms a token); card 1 at x2 behind the chipset is its
+  slot's best, not degraded.
 - hardware errors since the start (below).
 - A minute of history for prefill tok/s, decode tok/s, GPU use, PCIe to the GPU, disk reads and CPU (the server's
   telemetry keeps it, `serve/telemetry.py`).
