@@ -3673,9 +3673,13 @@ class Chat:
                     self.usage = usage_new()
                     say(f"{DIM}a new conversation{RESET}")
         elif cmd in ("retry", "undo", "edit"):
-            i = next((j for j in range(len(self.messages) - 1, -1, -1) if self.messages[j]["role"] == "user"), None)
+            # the user's own last message, as /history counts turns: not a /compact's summary (dropping it would drop
+            # all the earlier context) nor Almond's notes (a background job's end, view_image's picture)
+            i = next((j for j in range(len(self.messages) - 1, -1, -1) if self.messages[j]["role"] == "user"
+                      and not is_compact_notes(self.messages[j]) and not is_almond_note(self.messages[j])), None)
             if i is None:
-                say(f"{DIM}no message yet{RESET}")
+                say(f"{DIM}" + ("no message of yours since the last /compact" if self.messages else "no message yet")
+                    + RESET)
                 return True
             text, imgs = text_of(self.messages[i]["content"]), images_of(self.messages[i]["content"])
             del self.messages[i:]
