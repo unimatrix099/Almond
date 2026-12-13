@@ -676,7 +676,7 @@ class Chat:
             text = CHAT_PROMPT.format(date=self.date) + COMMANDS_NOTE
         if docs_on(self.conf):
             text += DOCS_NOTE
-        return [{"role": "system", "content": text}] + [dict(m) for m in self.messages]
+        return [{"role": "system", "content": text}] + [{k: v for k, v in m.items() if k not in A.LOCAL_KEYS} for m in self.messages]
 
     def turn(self, text: str, images=None):
         content = [{"type": "text", "text": text}] + [{"type": "image_url", "image_url": {"url": u}} for u in images] \

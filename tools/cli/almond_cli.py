@@ -19,7 +19,7 @@ Commands:
 
 Saved chats and engine sessions (nothing is started):
   ./almond --chats [-m MODEL]          the saved conversations (local/chats/), newest first
-  ./almond --clear-chats [-m MODEL]    the saved conversations to the trash
+  ./almond --clear-chats [-m MODEL]    the saved conversations to the trash (with their /compact copies)
   ./almond --sessions                  the engines' conversation caches on disk, per model
   ./almond --clear-sessions [-m MODEL] the engines' caches to the trash (no engine running): a chat whose cache is
                                        gone is kept, only its prompt is read again
@@ -124,6 +124,7 @@ import argparse
 import base64
 import difflib
 import http.client
+import glob
 import json
 import os
 import re
@@ -228,6 +229,301 @@ class Tail:
     def end(self):
         self._draw(final=True)
         self.w("\n")
+
+
+LOCAL_KEYS = ("model", "time")   # what a message keeps for /history only: never sent to the server
+
+
+ALMOND_NOTES = ("[Almond, not the user]", "[Almond] ", "[Almond, goal] ", "[background job ")   # user turns the chat wrote, not the user
+
+
+def is_almond_note(m: dict) -> bool:
+    return m.get("role") == "user" and text_of(m.get("content")).startswith(ALMOND_NOTES)
+
+
+def is_compact_notes(m: dict) -> bool:
+    return m.get("role") == "user" and text_of(m.get("content")).startswith(COMPACT_HEAD)
+
+
+def history_turns(messages: list) -> list:
+    """The conversation as (number, messages): each user message with what followed it, up to the next one; a
+    /compact mark and its summary are turns of their own, without a number."""
+    turns, n = [], 0
+    for m in messages:
+        r = m.get("role")
+        if r == "_compacted" or (r == "user" and is_compact_notes(m)):
+            turns.append((None, [m]))
+        elif r == "user" and is_almond_note(m) and turns:   # part of the turn it follows (a view_image's picture)
+            turns[-1][1].append(m)
+        elif r == "user" or not turns:
+            n += r == "user"
+            turns.append((n if r == "user" else None, [m]))
+        else:
+            turns[-1][1].append(m)
+    return turns
+
+
+def recall_text(turns: list, picks: dict) -> str:
+    """The turns picked in /history (number -> "text" or "full"), as one block sent with the next message: the user's
+    words, the answers and the tool calls on a line each; "full" also the tools' results, each cut at RECALL_TOOL_MAX
+    characters.  Images become a note."""
+    out = ["[Almond, not the user] Earlier turns of this conversation the user brought back (they may have been "
+           "compacted away; read them as a reminder, not as new requests):"]
+    for i, t in turns:
+        if i not in picks:
+            continue
+        full = picks[i] == "full"
+        for m in t:
+            r = m.get("role")
+            if r == "user":
+                n = len(images_of(m.get("content")))
+                who = "Almond" if is_almond_note(m) else f"turn {i} · user"
+                out.append(f"\n── {who}:\n{text_of(m.get('content')).strip()}" + (f"\n({n} image{'s' if n > 1 else ''}, not included)" if n else ""))
+            elif r == "assistant":
+                if m.get("content"):
+                    out.append(f"\n── {m.get('model') or 'assistant'}:\n{str(m['content']).strip()}")
+                for c in m.get("tool_calls") or []:
+                    a = c["function"]["arguments"]
+                    out.append(f"[tool call {c['function']['name']} {a if full else a[:300]}]")
+            elif r == "tool" and full:
+                body = str(m.get("content", ""))
+                cut = body[:RECALL_TOOL_MAX]
+                out.append(f"[tool result]\n{cut}" + (f"\n[... {len(body) - len(cut)} more characters cut]" if len(cut) < len(body) else ""))
+    out.append("\n[End of the earlier turns]\n\n")
+    return "\n".join(out)
+
+
+RECALL_TOOL_MAX = 4000
+
+
+def history_text(messages: list, model: str, arg: str = "", picks: dict | None = None):
+    """The turns rendered as in the chat (Markdown as styles); arg N: the last N turns, TEXT: the turns that hold it.
+    None when nothing matches."""
+    turns = history_turns(messages)
+    if arg.isdigit() and int(arg) > 0:
+        nums = [i for i, _ in turns if i]
+        first = nums[-int(arg)] if nums else 0
+        turns = [(i, t) for i, t in turns if (i or 0) >= first] if nums else turns
+        while turns and turns[0][0] is None:
+            turns = turns[1:]
+    elif arg and not arg.isdigit():
+        low = arg.lower()
+        turns = [(i, t) for i, t in turns
+                 if any(low in (text_of(m.get("content")) if m.get("role") == "user"
+                                else str(m.get("content") or "")).lower() for m in t)]
+    if not turns:
+        return None
+    buf = []
+    out = buf.append
+    total = max([i for i, _ in history_turns(messages) if i] or [0])
+    W = term_width()
+    U, A_ = f"{CYAN}┃{RESET} ", f"{GREEN}┃{RESET} "   # the gutters: the user's message, the answers of its turn
+
+    def block(text: str, margin: str):          # Markdown under a gutter that also runs over the blank lines
+        tmp = []
+        rd = Render(tmp.append, margin=margin)
+        rd.write(text.strip())
+        rd.end()
+        for ln in "".join(tmp).split("\n")[:-1]:
+            out((ln if ANSI_RE.sub("", ln).strip() else margin) + "\n")
+
+    def bar(text: str, bg: str = "\x1b[48;5;24m"):   # a turn's start: a band across the width
+        pad = max(0, W - len(ANSI_RE.sub("", text)))
+        out(f"\n{bg}\x1b[1;97m{text}{' ' * pad}{RESET}\n")
+    S = f"{MAGENTA}┃{RESET} "                   # the gutter of a /compact's summary
+    for i, t in turns:
+        for m in t:
+            r = m.get("role")
+            if r == "user" and is_compact_notes(m):   # what the model was given in place of the part above
+                out(f"{S}{MAGENTA}summary given to the model in place of the turns above{RESET}\n")
+                block(text_of(m["content"])[len(COMPACT_HEAD):], S)
+            elif r == "user" and is_almond_note(m):
+                n = len(images_of(m["content"]))
+                note = text_of(m["content"]).strip()
+                more = note.count("\n")
+                out(f"{A_}{GRAY}⚑ Almond: {note.splitlines()[0][:300] if note else ''}"
+                    + (f"  (+{more} line{'s' if more != 1 else ''})" if more else "")
+                    + (f" ({n} image{'s' if n > 1 else ''})" if n else "") + f"{RESET}\n")
+            elif r == "user":
+                n = len(images_of(m["content"]))
+                mark = (picks or {}).get(i)
+                bar(f" TURN {i} of {total}" + (f"   {m['time']}" if m.get("time") else "")
+                    + (f"   ({n} image{'s' if n > 1 else ''})" if n else "")
+                    + (f"   ● INCLUDED{' WITH TOOL OUTPUT' if mark == 'full' else ''}" if mark else ""))
+                out(f"{U}{CYAN}{BOLD}you{RESET}\n")
+                block(text_of(m["content"]), U)  # Markdown too: a compacted conversation's notes, pasted text
+            elif r == "assistant":
+                if m.get("content"):
+                    # answers saved before they carried their model (2026-12-13) say so: a conversation can change
+                    # model, the one in its file is only the last one
+                    who = m.get("model") or f"{GRAY}model not recorded"
+                    out(f"{A_}\n{A_}{GREEN}{BOLD}{who}{RESET}" + (f"  {GRAY}{m['time']}{RESET}" if m.get("time") else "") + "\n")
+                    block(str(m["content"]), A_)
+                for c in m.get("tool_calls") or []:
+                    a = c["function"]["arguments"]
+                    out(f"{A_}{GRAY}⚙ {c['function']['name']} {a[:200] + ('…' if len(a) > 200 else '')}{RESET}\n")
+            elif r == "_compacted":             # where /compact cut: the model no longer sees what is above
+                bar(f" /COMPACT{(' ' + m['when']) if m.get('when') else ''}   the model no longer sees the turns above, "
+                    "only this summary", "\x1b[48;5;90m")
+            elif r == "tool":
+                body = str(m.get("content", ""))
+                lines = body.count("\n") + 1
+                out(f"{A_}{GRAY}  → {lines} line{'s' if lines != 1 else ''}, {len(body)} chars{RESET}\n")
+    return "".join(buf)
+
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def history_pager(render, picks: dict | None = None, status=None) -> None:
+    """/history's own full-screen viewer (the terminal's alternate screen, as a pager, no other program): render()
+    gives the text at the terminal's width, again after a resize.  Up/Down/j/k a line, PgUp/PgDn/Space/b a page,
+    Home/g End/G, / searches (Enter; n / N the next / previous match), q or Esc back to the chat.  With picks (a
+    dict, changed in place): i includes the turn at the top in the context (again: out), I with its tools' output;
+    status() is what the footer says of them."""
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    new = termios.tcgetattr(fd)
+    new[3] &= ~(termios.ICANON | termios.ECHO)
+    new[6][termios.VMIN], new[6][termios.VTIME] = 1, 0
+    out = sys.stdout
+
+    heads, nums = {}, {}                        # line -> the turn it starts (the footer's text, its number)
+
+    def lay():
+        lines = render().rstrip("\n").split("\n")
+        plain = [ANSI_RE.sub("", x) for x in lines]
+        heads.clear()
+        nums.clear()
+        total = max([int(mt.group(1)) for x in plain if (mt := re.match(r" TURN (\d+) of \d+", x))] or [0])
+        for i, x in enumerate(plain):
+            if mt := re.match(r" TURN (\d+) of \d+", x):
+                heads[i] = f"turn {mt.group(1)} of {total}"
+                nums[i] = int(mt.group(1))
+            elif "summary given to the model in place" in x:
+                heads[i] = "summary given to the model"
+        return lines, [x.lower() for x in plain]
+
+    size = os.get_terminal_size(out.fileno())
+    lines, plain = lay()
+    h = max(1, size.lines - 1)
+    top = max(0, len(lines) - h)                # opens at the end: the latest turns
+    query, note = "", ""
+
+    def find(start, step):
+        i = start
+        while 0 <= i < len(plain):
+            if query in plain[i]:
+                return i
+            i += step
+        return None
+
+    def keys() -> str:
+        b = os.read(fd, 1)
+        if b != b"\x1b":
+            return b.decode("utf-8", "replace")
+        r, _, _ = select.select([fd], [], [], 0.03)
+        if not r:
+            return "ESC"
+        return "\x1b" + os.read(fd, 16).decode("utf-8", "replace")
+
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, new)
+        out.write("\x1b[?1049h\x1b[r\x1b[?25l")     # the alternate screen, no scroll region, no cursor
+        while True:
+            now = os.get_terminal_size(out.fileno())
+            if now != size:                     # a resize: wrapped again at the new width
+                size = now
+                lines, plain = lay()
+            h = max(1, size.lines - 1)
+            top = max(0, min(top, len(lines) - h))
+            body = "".join(f"\x1b[{r + 1};1H\x1b[2K\x1b[0m" + (lines[top + r] if top + r < len(lines) else "")
+                           for r in range(h))
+            end = min(len(lines), top + h)
+            pct = 100 if len(lines) <= h else round(100 * end / len(lines))
+            # where the view is: the turn at its top, and whether that part was compacted away
+            # the turn whose band is on screen (the first one), else the one the screen is inside
+            cur = next((heads[i] for i in range(top, min(len(lines), top + h)) if i in heads), "") or next(
+                (heads[i] for i in range(top, -1, -1) if i in heads), "")
+            first = next((i for i in range(top, min(len(lines), top + h)) if i in heads), top)
+            cut = next((plain[i] for i in range(first, len(plain)) if "/compact" in plain[i] and "no longer sees" in plain[i]), None)
+            parts = [cur] if cur else []
+            if picks:
+                parts.append(status())
+            if cut:
+                mt = re.search(r"/compact (\d{4}-\d\d-\d\d \d\d:\d\d)", cut)
+                parts.append(f"out of context (compacted{' ' + mt.group(1) if mt else ''})")
+            elif any("no longer sees" in x for x in plain):
+                parts.append("in the model's context")
+            where = " · ".join(parts)
+            info = note or f"{where}   ({pct}%)   ↑↓ PgUp PgDn  / search  n N" + ("  i include  I +tools" if picks is not None else "") + "  q back"
+            out.write(body + f"\x1b[{size.lines};1H\x1b[2K\x1b[0m\x1b[7m {info[:size.columns - 2]} \x1b[0m")
+            out.flush()
+            note = ""
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if not r:
+                continue
+            k = keys()
+            if k in ("q", "Q", "ESC"):
+                break
+            elif k in ("j", "\x1b[B", "\r", "\n"):
+                top += 1
+            elif k in ("k", "\x1b[A"):
+                top -= 1
+            elif k in (" ", "\x1b[6~", "f"):
+                top += h - 1
+            elif k in ("b", "\x1b[5~"):
+                top -= h - 1
+            elif k in ("g", "\x1b[H", "\x1b[1~", "\x1bOH"):
+                top = 0
+            elif k in ("G", "\x1b[F", "\x1b[4~", "\x1bOF"):
+                top = len(lines)
+            elif k == "/":
+                q = ""
+                while True:
+                    out.write(f"\x1b[{size.lines};1H\x1b[2K\x1b[0m/{q}\x1b[?25h")
+                    out.flush()
+                    c = keys()
+                    if c in ("\r", "\n"):
+                        break
+                    if c == "ESC":
+                        q = None
+                        break
+                    if c in ("\x7f", "\x08"):
+                        q = q[:-1]
+                    elif c.isprintable() and not c.startswith("\x1b"):
+                        q += c
+                out.write("\x1b[?25l")
+                if q:
+                    query = q.lower()
+                    i = find(top + 1, 1)
+                    i = find(0, 1) if i is None else i
+                    if i is None:
+                        note = f"not found: {q}"
+                    else:
+                        top = max(0, i - 2)
+            elif k in ("i", "I") and picks is not None:
+                num = next((nums[i] for i in range(top, -1, -1) if i in nums), None) or next(
+                    (nums[i] for i in range(top, min(len(lines), top + h)) if i in nums), None)
+                if num is None:
+                    note = "no turn here"
+                else:
+                    want = "full" if k == "I" else "text"
+                    if picks.get(num) == want:
+                        del picks[num]
+                    else:
+                        picks[num] = want
+                    lines, plain = lay()
+            elif k in ("n", "N") and query:
+                i = find(top + 3, 1) if k == "n" else find(top + 1, -1)
+                if i is None:
+                    note = f"no more matches for {query}"
+                else:
+                    top = max(0, i - 2)
+    finally:
+        out.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+        out.flush()
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
 
 
 class Render:
@@ -570,6 +866,7 @@ COMMANDS = [    # (name, arguments, what it does): /help's order, Tab's suggesti
     ("free", "[COMMAND]", "unload the model, run COMMAND (alone: until Enter), load it again"),
     ("schedule", "[DUR|at HH:MM|every DUR] PROMPT", "a prompt sent later (stop N|all; alone: the list)"), ("todo", "[clear]", "the agent's task list"),
     ("compact", "[NOTE]", "summarize the earlier conversation, keep the recent part"),
+    ("history", "[N|TEXT|add N [full]|drop]", "the conversation so far in a full-screen viewer (N: the last N turns; TEXT: the turns that hold it; i / add N: turns back into the context)"),
     ("export", "[FILE]", "the conversation as Markdown"), ("help", "", "the commands"), ("quit", "", "leave"),
 ]
 
@@ -2813,7 +3110,7 @@ class Chat:
             if images else text
         if self.messages and self.should_compact(self.est_tokens([{"role": "user", "content": content}])):
             self.compact("the conversation fills the context, before a new user turn")
-        self.messages.append({"role": "user", "content": content})
+        self.messages.append({"role": "user", "content": content, "time": time.strftime("%Y-%m-%d %H:%M")})
         for step in range(AGENT_STEPS if self.agent else 1):
             calls = self.reply(out)
             if calls is None:
@@ -2957,7 +3254,8 @@ class Chat:
             if state == "reasoning" and self.show:
                 think.write(RESET if TTY else "\n")
             out.write("\n")
-        msg = {"role": "assistant", "content": "".join(content)}
+        msg = {"role": "assistant", "content": "".join(content), "model": self.model["id"],
+               "time": time.strftime("%Y-%m-%d %H:%M")}   # (/history's titles; not sent: wire())
         if reasoning:
             msg["reasoning_content"] = "".join(reasoning)
         calls = [dict(c, id=c["id"] or f"call_{i}") for i, c in sorted(calls.items())]
@@ -3197,7 +3495,7 @@ class Chat:
         # the reasoning goes back too: the model's template keeps it for the turn in progress (an agent's chain of tool
         # calls, where it is the plan) and drops earlier turns' (GLM's clear_thinking, DeepSeek's encoder); without it
         # every step started without knowing why the last one ran
-        return sys_msg + [dict(m) for m in self.messages]
+        return sys_msg + [{k: v for k, v in m.items() if k not in LOCAL_KEYS} for m in self.messages]
 
     # ---- sampling
     KEYS = {"temp": "temperature", "temperature": "temperature", "top_p": "top_p", "top-p": "top_p", "top_k": "top_k",
@@ -3352,12 +3650,17 @@ class Chat:
                 new = self.save(arg)
                 if old and old != new and (CHATS / f"{old}.json").exists():
                     (CHATS / f"{old}.json").unlink()
+                if old and old != new:          # /compact's copies follow the name (/history finds them by it)
+                    for k in compacted_of(old):
+                        k.rename(k.with_name(new + k.name[len(old):]))
                 say(f"{DIM}this conversation is {new}{RESET}")
         elif cmd == "delete":
             f = self.saved_one(arg)
             if f:
-                subprocess.run(["gio", "trash", str(f)], check=False)
-                say(f"{DIM}{f.stem} moved to the trash{RESET}")
+                kept = compacted_of(f.stem)     # what /compact kept of it (/history's earlier turns)
+                subprocess.run(["gio", "trash", str(f), *map(str, kept)], check=False)
+                say(f"{DIM}{f.stem} moved to the trash"
+                    + (f", with {len(kept)} compacted cop{'ies' if len(kept) != 1 else 'y'}" if kept else "") + RESET)
                 if f.stem == self.name:         # this conversation: a new one, so leaving does not save it again
                     self.messages, self.ctx_used, self.name = [], 0, None
                     self.usage = usage_new()
@@ -3376,6 +3679,8 @@ class Chat:
                 self.images = imgs + self.images
             else:
                 say(f"{DIM}the last exchange dropped{RESET}")
+        elif cmd == "history":
+            self.history(arg)
         elif cmd == "export":
             f = Path(os.path.expanduser(arg or f"{self.name or 'chat-' + time.strftime('%Y%m%d-%H%M%S')}.md"))
             f.write_text(self.markdown(), encoding="utf-8")
@@ -3797,6 +4102,86 @@ class Chat:
             r.write(last["content"].strip())
             r.end()
             say("")
+
+    def history(self, arg: str = ""):
+        """/history: the turns formatted as in the chat, in a full-screen viewer on a terminal (printed otherwise);
+        turns picked there (i / I) or with /history add N [M-K ...] [full] go with the next message."""
+        msgs = self.full_history()
+        model = self.model["id"] if self.model else "assistant"
+        turns = [(i, t) for i, t in history_turns(msgs) if i]
+        if arg == "drop":
+            blocks = [b for b in getattr(self, "recalled", []) if b in self.pending]
+            for b in blocks:
+                self.pending = self.pending.replace(b, "", 1)
+            self.recalled = []
+            say(f"{DIM}" + ("the included turns dropped" if blocks else "no included turns waiting") + RESET)
+            return
+        if arg.split()[:1] == ["add"]:
+            words = arg.split()[1:]
+            mode = "full" if "full" in words else "text"
+            picks = {}
+            for w in words:
+                lo, _, hi = w.partition("-")
+                if lo.isdigit() and (not hi or hi.isdigit()):
+                    for n in range(int(lo), int(hi or lo) + 1):
+                        picks[n] = mode
+            known = {i for i, _ in turns}
+            if not picks or not set(picks) <= known:
+                say(f"{RED}/history add N [N-M ...] [full]: turns 1-{max(known or {0})}{RESET}")
+                return
+            self.recall_add(turns, picks)
+            return
+        text = history_text(msgs, model, arg)
+        if text is None:
+            say(f"{DIM}" + (f"no turn holds '{arg}'" if self.messages else "no messages yet") + RESET)
+            return
+        if TTY and termios and sys.stdin.isatty():
+            picks = {}
+
+            def status():
+                t = self.est_tokens([{"role": "user", "content": recall_text(turns, picks)}])
+                ctx = self.model.get("max_context") if self.model else None
+                return f"● {len(picks)} included +{t / 1000:.1f}K → {(self.ctx_used + t) / 1000:.0f}K/{(ctx or 0) / 1000:.0f}K"
+            history_pager(lambda: history_text(msgs, model, arg, picks) or "", picks, status)
+            if self.bar.on:                     # the status line's scroll region, which the viewer reset
+                self.bar.region()
+            if picks:
+                self.recall_add(turns, picks)
+            return
+        sys.stdout.write(text + "\n")
+        sys.stdout.flush()
+
+    def recall_add(self, turns: list, picks: dict):
+        """Picked turns to the text that goes with the next message (as /read's file)."""
+        block = recall_text(turns, picks)
+        self.pending += block
+        self.recalled = getattr(self, "recalled", []) + [block]   # (/history drop)
+        t = self.est_tokens([{"role": "user", "content": block}])
+        full = [n for n, v in picks.items() if v == "full"]
+        say(f"{DIM}turn{'s' if len(picks) > 1 else ''} {', '.join(map(str, sorted(picks)))}"
+            + (f" (with tool output: {', '.join(map(str, sorted(full)))})" if full else "")
+            + f" will go with your next message: ~{_f(t)} tokens{RESET}")
+        ctx = int(self.model.get("max_context") or 0) if self.model else 0
+        if ctx and self.ctx_used + t > ctx * 0.85:
+            say(f"{RED}that is more than the context has left ({_f(self.ctx_used)} of {_f(ctx)} in use): the next "
+                f"message compacts the conversation first; /history drop takes them out{RESET}")
+
+    def full_history(self) -> list:
+        """The conversation with what /compact replaced: the full histories kept in local/chats/compacted/ before
+        each compaction (oldest first), a mark where each one was compacted followed by the summary the model was
+        given, then the messages in use."""
+        files = compacted_of(self.name)
+        out = []
+        for f in files:
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            ms = d.get("messages") or []
+            st = f.stem[-15:]                   # the archive's name ends in the compaction's time: YYYYmmdd-HHMMSS
+            when = f"{st[:4]}-{st[4:6]}-{st[6:8]} {st[9:11]}:{st[11:13]}" if st[8:9] == "-" else ""
+            out += ms + [{"role": "_compacted", "when": when}]
+        return out + self.messages
 
     def markdown(self) -> str:
         out = [f"# {self.name or 'conversation'}", "", f"{self.model['id']}, thinking {self.level_text()}", ""]
@@ -4225,9 +4610,15 @@ def chats_text(model: str | None = None) -> str:
     return "\n".join(out) + "\n\n./almond -c NAME (or the start of it) resumes one; ./almond -m MODEL -c that model's last"
 
 
+def compacted_of(name: str) -> list:
+    """The full histories /compact kept of a conversation (local/chats/compacted/NAME-YYYYmmdd-HHMMSS.json)."""
+    keep = CHATS / "compacted"
+    return sorted(keep.glob(f"{glob.escape(name)}-????????-??????.json")) if name and keep.is_dir() else []
+
+
 def clear_chats(model: str | None = None) -> int:
     """--clear-chats: the conversations in local/chats/ (with -m only that model's, matched as --chats does) to the
-    trash (gio trash); the engines' sessions and local/chats/compacted/ stay."""
+    trash (gio trash), with their copies in local/chats/compacted/; the engines' sessions stay."""
     rows = []
     for f in sorted(CHATS.glob("*.json")) if CHATS.is_dir() else []:
         try:
@@ -4239,8 +4630,10 @@ def clear_chats(model: str | None = None) -> int:
     if not files:
         print(f"no saved conversations{' of ' + model if model else ''} ({CHATS})")
         return 0
-    subprocess.run(["gio", "trash", *map(str, files)], check=True)
-    print(f"{len(files)} conversation(s){' of ' + model if model else ''} moved to the trash ({CHATS})")
+    kept = [k for f in files for k in compacted_of(f.stem)]
+    subprocess.run(["gio", "trash", *map(str, files + kept)], check=True)
+    print(f"{len(files)} conversation(s){' of ' + model if model else ''} moved to the trash ({CHATS})"
+          + (f", with {len(kept)} compacted cop{'ies' if len(kept) != 1 else 'y'}" if kept else ""))
     return 0
 
 
@@ -4625,7 +5018,7 @@ def main() -> int:
                     help="move the engines' conversation caches to the trash (no engine may be running; the saved "
                          "chats stay); with -m only that model's (deepseek, glm, qwen)")
     g4.add_argument("--clear-chats", action="store_true",
-                    help="move the saved conversations (local/chats/) to the trash, with -m only that model's (the "
+                    help="move the saved conversations (local/chats/) to the trash with their /compact copies, with -m only that model's (the "
                          "engines' sessions stay: --clear-sessions)")
     g4.add_argument("--chats", action="store_true",
                     help="the saved conversations (local/chats/), newest first, with -m only that model's; then "
