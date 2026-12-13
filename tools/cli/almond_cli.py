@@ -78,7 +78,8 @@ CHAT_HELP = """  /help  /quit  /models  /model NAME  /think [LEVEL]  /nothink  /
                      per working directory in local/agent-memory/), python (an interpreter that keeps its variables),
                      subagent (a task done in a conversation of its own, only its answer comes back), symbols
                      (outline, definitions, references), apply_patch (a unified diff, all of it or nothing),
-                     read_document (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB)
+                     read_document (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB), recall (this
+                     conversation's messages that compaction replaced, searched by words or read by number)
   /revert            put back the files the agent wrote or edited in the last turn (each turn's are kept, the last 20)
   --mcp-config FILE  the tools of the MCP servers in FILE (Claude Desktop's {"mcpServers": {...}}), named
                      server__tool; each call asks y / n / a like a command (--yes does not ask)
@@ -2508,6 +2509,9 @@ class Agent:
             return "error: plan mode, memory only reads until the user approves the plan"
         return AX.memory(self.root, str(action), text, n)
 
+    def t_recall(self, query=None, messages=None):
+        return AX.recall(getattr(self.chat, "name", None), query, messages)
+
     def t_view_image(self, path):
         p = self.path(path)
         if not self._readable(p, "view_image", "look at"):
@@ -3478,6 +3482,9 @@ class Chat:
         run = JOBS.running()
         jobs = ("\n[Background jobs still running: " + "; ".join(f"job {j['id']}: {j['cmd'].splitlines()[0][:100]}"
                                                                for j in run) + "]") if run else ""
+        if self.agent and "recall" in self.agent.on():   # the replaced messages stay reachable
+            jobs += ("\n[The messages these notes replace are kept: the recall tool searches them by words or reads "
+                     "them by number, when a detail is missing here.]")
         if TODO:                                # the list's last todo_write may be in the summarized part
             jobs += "\n[Your task list so far:\n" + todo_text(TODO, color=False) + "]"
         self.messages = [{"role": "user", "content": COMPACT_HEAD + text + COMPACT_TAIL + jobs}] + self.messages[tail:]

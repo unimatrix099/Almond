@@ -16,6 +16,8 @@ system prompt and the engine's conversation cache stay what they were.
   apply_patch a unified diff (git diff, diff -u) over one or more files, all of it or nothing; hunks found near
               their line numbers, then ignoring whitespace
   read_document  PDF (pdftotext), Word, Excel, PowerPoint, OpenDocument and EPUB as text, by pages, sheets or slides
+  recall      this conversation's messages that /compact replaced by its notes (local/chats/compacted/), searched
+              by words or read by number - only this conversation's, never another chat's
 
 Also here: the files' checkpoints (/revert puts back the files the agent changed in the last turn), and the project
 instructions (--agents-md: AGENTS.md or CLAUDE.md from the working directory up to the repository's root, in the
@@ -36,7 +38,7 @@ from pathlib import Path
 cli = None          # almond_cli (say, colors, _tool, diff_text, read_image, TOOL_OUT), set by it
 
 EXTRA_NAMES = ("grep", "glob", "edit_files", "git", "view_image", "memory", "python", "subagent", "search_docs",
-               "symbols", "apply_patch", "read_document")
+               "symbols", "apply_patch", "read_document", "recall")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", ".tox",
              "build", "dist", "target", ".cache"}
 GIT_READ = ("status", "diff", "log", "show", "blame", "branch", "ls-files", "grep", "rev-parse", "describe",
@@ -104,6 +106,15 @@ def tool_list(names) -> list:
                      query={"type": "string"},
                      k={"type": "integer", "description": "how many passages (8, at most 30)", "optional": True},
                      under={"type": "string", "description": "only files under this folder", "optional": True}))
+    if "recall" in names:
+        out.append(t("recall", "The messages of THIS conversation that compaction replaced by your notes, kept on disk: "
+                     "search them by words (query: the messages that hold all of them, numbered part.message, with "
+                     "an excerpt) or read some in full (messages: \"2.15\" or \"2.15-2.20\"). Use it when the notes "
+                     "lack a detail you need: exact code, a number, a path, an error's text, why something was decided.",
+                     query={"type": "string", "description": "words that must all occur (case does not matter)",
+                            "optional": True},
+                     messages={"type": "string", "description": "a message or a range to read, e.g. 2.15 or 2.15-2.20",
+                               "optional": True}))
     if "symbols" in names:
         out.append(t("symbols", "Code navigation without reading whole files. outline: what a file defines (or every "
                      "file under a folder), with line numbers; find: where `name` is defined; refs: every line that "
@@ -319,6 +330,81 @@ def memory(base: Path, action: str, text=None, n=None) -> str:
     f.write_text(f"# Notes for {base}\n\n" + "".join(f"- {x}\n" for x in notes), encoding="utf-8")
     cli.say(f"    {cli.DIM}memory: {len(notes)} notes in {f}{cli.RESET}")
     return f"{'added' if action == 'add' else 'removed'}; {len(notes)} notes now"
+
+
+# ---- recall
+RECALL_HITS = 12            # messages a search lists, at most
+RECALL_MSG = 6000           # characters of one message a read returns, at most
+RECALL_READ = 20000         # characters a read returns in all, at most
+
+
+def recall_parts(name) -> list:
+    """The histories /compact kept of the conversation `name`, oldest first: one list of messages per compaction."""
+    parts = []
+    for f in cli.compacted_of(name) if name else []:
+        try:
+            parts.append(json.loads(f.read_text(encoding="utf-8")).get("messages") or [])
+        except (OSError, ValueError):
+            parts.append([])
+    return parts
+
+
+def recall_text(m: dict) -> str:
+    """A kept message as the model would read it again: its text and, for a tool call, the calls' names and
+    arguments (the reasoning is left out)."""
+    text = cli.text_of(m.get("content"))
+    for c in m.get("tool_calls") or []:
+        f = c.get("function") or c
+        text += f"\n[call {f.get('name')} {f.get('arguments')}]"
+    return text.strip()
+
+
+def recall(name, query=None, messages=None) -> str:
+    parts = recall_parts(name)
+    if not parts:
+        return "nothing to recall: this conversation has not been compacted (or it has no saved history)"
+    if messages:
+        m = re.fullmatch(r"\s*(\d+)\.(\d+)\s*(?:-\s*(?:(\d+)\.)?(\d+))?\s*", str(messages))
+        if not m:
+            return "error: messages is PART.N or PART.N-PART.M, e.g. 2.15 or 2.15-2.20"
+        k, a = int(m.group(1)), int(m.group(2))
+        if m.group(3) and int(m.group(3)) != k:
+            return "error: a range stays within one part"
+        b = int(m.group(4)) if m.group(4) else a
+        if not 1 <= k <= len(parts):
+            return f"error: there are {len(parts)} part(s)"
+        msgs = parts[k - 1]
+        if not (1 <= a <= b <= len(msgs)):
+            return f"error: part {k} has messages 1-{len(msgs)}"
+        out, used = [], 0
+        for i in range(a, b + 1):
+            t = recall_text(msgs[i - 1])
+            if len(t) > RECALL_MSG:
+                t = t[:RECALL_MSG] + f"\n[... {len(t) - RECALL_MSG} more characters]"
+            block = f"[{k}.{i} {msgs[i - 1].get('role')}]\n{t}"
+            if used + len(block) > RECALL_READ and out:
+                out.append(f"[stopped before {k}.{i}: the read is long; ask for {k}.{i}-{k}.{b}]")
+                break
+            out.append(block)
+            used += len(block)
+        return "\n\n".join(out)
+    words = [w.lower() for w in str(query or "").split()]
+    if not words:
+        return (f"{len(parts)} part(s) kept: " + ", ".join(f"part {k}: {len(p)} messages" for k, p in enumerate(parts, 1))
+                + ". Pass query (words) to search them or messages (e.g. 1.5-1.8) to read them.")
+    hits = []
+    for k, msgs in enumerate(parts, 1):
+        for i, msg in enumerate(msgs, 1):
+            t = recall_text(msg)
+            low = t.lower()
+            if all(w in low for w in words):
+                at = low.find(words[0])
+                ex = " ".join(t[max(0, at - 150):at + 250].split())
+                hits.append(f"{k}.{i} {msg.get('role')}: ...{ex}...")
+    if not hits:
+        return f"no kept message holds all of: {' '.join(words)}"
+    more = len(hits) - RECALL_HITS
+    return "\n".join(hits[:RECALL_HITS]) + (f"\n[{more} more: narrow the words]" if more > 0 else "")
 
 
 # ---- python

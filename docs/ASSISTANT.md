@@ -46,7 +46,11 @@ through `ast`, C/C++/HIP, JS/TS, Go, Rust and shell through patterns, no languag
 diff over one or more files, written all of it or nothing; each hunk placed near its line number, then ignoring
 whitespace; `--- /dev/null` creates a file, `+++ /dev/null` deletes one, `/revert` puts them back) and
 `read_document` (PDF through pdftotext, Word, Excel, PowerPoint, OpenDocument and EPUB read from their XML, by pages,
-sheets or slides; no new dependency). Checked on 2026-12-08: `symbols outline` over `src/` (5,400 definitions) in
+sheets or slides; no new dependency) and `recall` (2026-12-13: the messages of this conversation that compaction
+replaced by its notes, from the copies kept in `local/chats/compacted/`; `query` lists the messages that hold all its
+words, numbered part.message with an excerpt, `messages` reads one or a range in full, 6,000 characters a message and
+20,000 a read at most; never another chat's history; with it on, the compacted notes end with a line saying the
+replaced messages can be recalled). Checked on 2026-12-08: `symbols outline` over `src/` (5,400 definitions) in
 about 1.5 s, with no call or `if constexpr` taken for a definition among the most frequent names; the tests in
 `tools/cli/test_agent_extra.py`. `--agents-md` puts AGENTS.md / CLAUDE.md from the repository's root down to the
 working directory in the system prompt; `--mcp-config FILE` adds MCP servers' tools; `/revert` puts back the files the

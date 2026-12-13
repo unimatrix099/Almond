@@ -343,3 +343,56 @@ class Models(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Recall(unittest.TestCase):
+    """recall: only this conversation's compacted histories (local/chats/compacted/NAME-*.json)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.chats = Path(self.tmp.name)
+        self.prev = cli.CHATS
+        cli.CHATS = self.chats
+        keep = self.chats / "compacted"
+        keep.mkdir()
+        part1 = [{"role": "user", "content": "find issue 508"},
+                 {"role": "assistant", "content": "", "tool_calls": [
+                     {"function": {"name": "run_command", "arguments": "{\"command\": \"gh issue view 508\"}"}}]},
+                 {"role": "tool", "content": "RecursionError at statistics/trend line 88"},
+                 {"role": "assistant", "content": "The cause is a recursive save() in trend.py."}]
+        part2 = [{"role": "user", "content": cli.COMPACT_HEAD + "notes"},
+                 {"role": "assistant", "content": "Fixed with a guard flag, commit abc123."}]
+        (keep / "chat-a-20261201-100000.json").write_text(json.dumps({"messages": part1}))
+        (keep / "chat-a-20261202-100000.json").write_text(json.dumps({"messages": part2}))
+        (keep / "chat-b-20261201-100000.json").write_text(json.dumps({"messages": [
+            {"role": "user", "content": "secret of another chat: RecursionError elsewhere"}]}))
+        self.ag = cli.Agent(yes=True, extra=["recall"])
+        self.ag.chat = type("C", (), {"name": "chat-a"})()
+
+    def tearDown(self):
+        cli.CHATS = self.prev
+        self.tmp.cleanup()
+
+    def call(self, **args):
+        return self.ag.run({"name": "recall", "arguments": json.dumps(args)})
+
+    def test_search_finds_this_conversation_only(self):
+        out = self.call(query="recursionerror line 88")
+        self.assertIn("1.3 tool", out)
+        self.assertNotIn("another chat", out)
+        self.assertIn("1.2 assistant", self.call(query="gh issue view"))      # tool calls are searched too
+        self.assertIn("no kept message", self.call(query="nothing like this"))
+
+    def test_read_by_number(self):
+        out = self.call(messages="1.3-1.4")
+        self.assertIn("[1.3 tool]\nRecursionError", out)
+        self.assertIn("[1.4 assistant]\nThe cause", out)
+        self.assertIn("abc123", self.call(messages="2.2"))
+        self.assertIn("error: part 1 has messages 1-4", self.call(messages="1.9"))
+        self.assertIn("error", self.call(messages="1.1-2.2"))
+        self.assertIn("2 part(s) kept", self.call())
+
+    def test_not_compacted_and_off_by_default(self):
+        self.ag.chat.name = "never-compacted"
+        self.assertIn("not been compacted", self.call(query="x"))
+        self.assertNotIn("recall", [t["function"]["name"] for t in cli.Agent().tools()])
