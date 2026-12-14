@@ -133,6 +133,11 @@ unsigned blocks(int64_t n) { return (unsigned) ((n + 255) / 256); }
 bool built() { return true; }
 
 bool supported(int t) {
+    // ALMOND_MMQ_IQ1M=1 (opt-in, 2026-12-14): IQ1_M through MMQ in Q6_K's tile layout (ggml_cuda_mmq_load_tiles_iq1_m,
+    // the IQ1_M values exactly, times 8, with d/8) - the GSQ-RCO pack's every expert class has an IQ1_M matrix, so
+    // without it every prompt expert runs on MMVQ
+    static const bool iq1m = [] { const char * e = std::getenv("ALMOND_MMQ_IQ1M"); return e && e[0] == '1'; }();
+    if (t == GGML_TYPE_IQ1_M) return iq1m;
     switch ((ggml_type) t) {
         case GGML_TYPE_Q2_0:
 #ifdef ALMOND_ORCA_Q4KS_MMQ
@@ -263,6 +268,7 @@ void Context::run(const Product& p, void* stream) {
         case GGML_TYPE_IQ4_NL: ALMOND_MMQ_CASE(GGML_TYPE_IQ4_NL); break;
         case GGML_TYPE_IQ4_XS: ALMOND_MMQ_CASE(GGML_TYPE_IQ4_XS); break;
         case GGML_TYPE_Q8_0: ALMOND_MMQ_CASE(GGML_TYPE_Q8_0); break;
+        case GGML_TYPE_IQ1_M: ALMOND_MMQ_CASE(GGML_TYPE_IQ1_M); break;
 #ifdef ALMOND_MMQ_KQUANTS
         case GGML_TYPE_Q4_K: ALMOND_MMQ_CASE(GGML_TYPE_Q4_K); break;
         case GGML_TYPE_Q5_K: ALMOND_MMQ_CASE(GGML_TYPE_Q5_K); break;

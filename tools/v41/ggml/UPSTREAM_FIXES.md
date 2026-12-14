@@ -80,3 +80,12 @@ Rebuild: `mmq.cu.o` plus every TU that includes `mmq.cuh` — `quantize.cu.o`, `
   `dequantize_nvfp4`: ue4m3(d) * kvalues_mxfp4 in float, one round to F16). Files: ggml.c, dsv4-hc.cu, ggml-cuda.cu.
 - Verified: `test_ds41_kvgather --cuda` 40 / 40 cases bit-exact (Q8_0, BF16, F16, F32, NVFP4 x 1 and 5 tokens x 0 /
   7 / 512 / 1,000 compressed rows).
+
+## mmq-iq1m.patch (2026-12-14) - applied
+- IQ1_M through MMQ: `ggml_cuda_mmq_load_tiles_iq1_m` (mmq-load-tiles.cuh) writes an IQ1_M block in Q6_K's tile layout
+  - each value d * (2s+1) * (g - 1 +- 1/8) as the integer 8g - 8 +- 1 in x_qs, the 16 sub-scales 2s+1 in x_sc, d/8 in
+  x_df - so Q6_K's products (dp4a and the matrix cores) run it; the same values, no requantization. Registered in every
+  mmq-config table (Q6_K's tiles), mmq.cuh, mmq.cu (`ggml_cuda_should_use_mmq` only under `ALMOND_MMQ_IQ1M=1`) and
+  template-instances/mmq-instance-iq1_m.cu (a new file: re-run CMake so the glob takes it).
+- Verified: `test_ds41_mmq_iq1m` (384 x 2304 x 600, random IQ1_M blocks) error / sum|terms| worst 9.0e-4, mean 1.6e-4,
+  the stock path 2.0e-3 / 1.3e-4.

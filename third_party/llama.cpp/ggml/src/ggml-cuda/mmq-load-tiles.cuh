@@ -1095,6 +1095,84 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
     }
 }
 
+// Almond (2026-12-14): IQ1_M in Q6_K's tile layout, so the Q6_K products (dp4a and the matrix cores) run it.  A value
+// of IQ1_M is d * (2s+1) * (g - 1 +- 1/8), g in {0,1,2} from the grid, s the 3-bit scale of its 16 values, the sign of
+// the 1/8 from the 8-value group's qh bit; times 8 it is the integer 8g - 8 +- 1 in [-9, 9], so x_qs holds those
+// integers in natural order (int k = values 4k..4k+3), x_sc the 16 scales 2s+1 and x_df d/8: the same products, exactly.
+template <ggml_type type, int J, bool fallback> static __device__ __forceinline__ void ggml_cuda_mmq_load_tiles_iq1_m(
+        const char * __restrict__ x, int * __restrict__ x_tile, const int kbx0, const int i_max, const int stride) {
+    constexpr int warp_size   = ggml_cuda_get_physical_warp_size();
+    constexpr int nwarps      = ggml_cuda_mmq_get_nthreads(type, J, fallback, GGML_PREC_Q8) / warp_size;
+    constexpr int I           = ggml_cuda_mmq_get_I(type, J, fallback, GGML_PREC_Q8);
+    constexpr int sram_stride = ggml_cuda_mmq_get_sram_stride(type, J, fallback, GGML_PREC_Q8);
+
+#if defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+    int   * x_qs = (int   *)  x_tile;
+    float * x_df = (float *) (x_qs + MMQ_TILE_NE_K*2);
+    int   * x_sc = (int   *) (x_df + MMQ_TILE_NE_K/QI6_K);
+#else
+    constexpr tile_x_sizes txs = mmq_get_dp4a_tile_x_sizes(GGML_TYPE_Q6_K, I);
+    int   * x_qs = (int   *)  x_tile;
+    float * x_df = (float *) (x_qs + txs.qs);
+    int   * x_sc = (int   *) (x_df + txs.dm);
+#endif // defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+
+    constexpr int threads_per_row = QK_K / 32;   // one thread a 32-value sub-block
+    constexpr int nrows = warp_size / threads_per_row;
+    const int ib = threadIdx.x % threads_per_row;
+
+#pragma unroll
+    for (int i0 = 0; i0 < I; i0 += nwarps * nrows) {
+        int i = i0 + threadIdx.y*nrows + threadIdx.x/threads_per_row;
+
+        if (fallback) {
+            i = min(i, i_max);
+        }
+
+        const block_iq1_m * bxi = (const block_iq1_m *) x + kbx0 + i*stride;
+
+        const int       qs_packed = get_int_b2(bxi->qs, ib);
+        const uint8_t * qs        = (const uint8_t *) &qs_packed;
+
+#pragma unroll
+        for (int l = 0; l < 4; ++l) {   // 8 values: grid index qs | 3 bits of qh, the 1/8's sign the nibble's 0x08
+            const int qhl  = bxi->qh[2*ib + l/2] >> (4*(l%2));
+            const int grid = iq1s_grid_gpu[qs[l] | ((qhl & 0x07) << 8)];
+            const int off  = (qhl & 0x08) ? 0x09090909 : 0x07070707;   // 8g - 9 or 8g - 7, per byte
+            const int v0 = __vsub4(((grid >> 0) & 0x0F0F0F0F) << 3, off);
+            const int v1 = __vsub4(((grid >> 4) & 0x0F0F0F0F) << 3, off);
+#if defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+            x_qs[i*sram_stride + 8*ib + 2*l + 0] = v0;
+            x_qs[i*sram_stride + 8*ib + 2*l + 1] = v1;
+#else
+            x_qs[i*(2*MMQ_TILE_NE_K + 1) + 8*ib + 2*l + 0] = v0;
+            x_qs[i*(2*MMQ_TILE_NE_K + 1) + 8*ib + 2*l + 1] = v1;
+#endif // defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+        }
+
+        const uint16_t * sc = (const uint16_t *) bxi->scales;
+        const int tmp = sc[ib/2] >> (6*(ib%2));
+#if defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+        int8_t * xsc = (int8_t *) (x_sc + i*sram_stride);
+#else
+        int8_t * xsc = (int8_t *) (x_sc + i*(MMQ_TILE_NE_K/8) + i/8);
+#endif // defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+        xsc[2*ib + 0] = (int8_t) (2*((tmp >> 0) & 0x07) + 1);
+        xsc[2*ib + 1] = (int8_t) (2*((tmp >> 3) & 0x07) + 1);
+
+        if (ib == 0) {
+            iq1m_scale_t scale;
+            scale.u16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0x00F0) | ((sc[2] >> 4) & 0x0F00) | (sc[3] & 0xF000);
+            const float d = __half2float(scale.f16) * 0.125f;
+#if defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+            x_df[i*sram_stride] = d;
+#else
+            x_df[i*(MMQ_TILE_NE_K/QI6_K) + i/QI6_K] = d;
+#endif // defined(AMD_MFMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+        }
+    }
+}
+
 template <ggml_type type, int J, bool fallback> static __device__ __forceinline__ void ggml_cuda_mmq_load_tiles_iq2_xxs(
         const char * __restrict__ x, int * __restrict__ x_tile, const int kbx0, const int i_max, const int stride) {
     constexpr int warp_size   = ggml_cuda_get_physical_warp_size();

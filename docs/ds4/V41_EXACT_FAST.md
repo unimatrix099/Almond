@@ -918,3 +918,41 @@ Wider batches cut the file reads (11,000 -> 7,000, the wait 10.7 -> 6.7 s) but n
 by the expert kernels on card 0 (`native_gu_multi` + `native_down_multi`, ~51 s of the 86 at 64K), with the reads
 already overlapped. At 8192 the mode is +1-4% (no fn round trip through the host), at the edge of the spread. Off; the
 lever for long prompts is those kernels.
+
+## The prompt's experts on MMQ with IQ1_M (`ALMOND_MMQ_IQ1M`, 2026-12-14, in the two-card configurations)
+
+Every expert class of the GSQ-RCO pack has an IQ1_M matrix (gate/up/down types 16/16/29, 17/17/29, 29/29/16,
+29/29/29), and ggml's MMQ had no IQ1_M, so `mmq_plan` left every class on the MMVQ expert kernels: at 64K
+`native_gu_multi` + `native_down_multi` were ~51 s of the 86 (rocprofv3), MMQ 0.56 s. `tools/v41/ggml/mmq-iq1m.patch`
+adds IQ1_M to MMQ in Q6_K's tile layout (the values exactly, times 8, with d/8; no requantization) and
+`src/prefill/moe_mmq.cu` takes it under `ALMOND_MMQ_IQ1M=1`: every class then runs gate, up and down on MMQ.
+
+Correctness: `test_ds41_mmq_iq1m` (random IQ1_M blocks, 384 x 2304 x 600) error / sum|terms| worst 9.0e-4 against
+the stock path's 2.0e-3. In the engine, `ALMOND_CHUNK_CHECK=<layer>` (diagnostic) compares the first 16 tokens' expert
+outputs (before the weighted sum) with a double-precision host reference (the pack's bytes dequantized by ggml's
+to_float, the activations not quantized, the SwiGLU clamped), 17K prompt, cards at factory settings:
+
+| relative L2 error, 96 expert rows | mean | max |
+| --- | ---: | ---: |
+| layer 3, MMVQ (before) | 1.0177e-2 | 1.1746e-2 |
+| layer 3, MMQ | 1.0137e-2 | 1.1282e-2 |
+| layer 30, MMVQ | 1.0971e-2 | 1.2312e-2 |
+| layer 30, MMQ | 1.1065e-2 | 1.2161e-2 |
+
+Both paths are ~1% from the exact arithmetic (the 8-bit activations both use), within 1% of each other. They round
+differently, so the results differ: Lucebox (one card, factory settings, where two runs without it are bit-identical,
+KL 0.0): ppl 10.3394 -> 10.3593 (+0.19%), KL 0.0168, same top-1 95.0%. Kept on the evidence of the table above.
+
+Speed, one-shot, the configuration's flags:
+
+| | 17K prompt | experts | 64K prompt, 2 runs | experts |
+| --- | ---: | ---: | ---: | ---: |
+| MMVQ | 588.2 tok/s | 18.7 s | 730.8 / 728.1 | 51.6 / 52.5 s |
+| `ALMOND_MMQ_IQ1M=1` | 643.3 tok/s | 14.0 s | 834.4 / 844.7 | 39.4 / 38.4 s |
+
+At 64K the file wait grows (10.9 -> 20.8-29.8 s): the kernels now wait for the drive, where `ALMOND_WIDE_PROMPT`'s
+fewer sweeps may now pay (not measured yet). Both two-card configurations take it.
+
+Note (2026-12-14): until this morning the cards ran with a -150 mV undervolt, a 3000 MHz clock limit and memory at
+1300 MHz; Lucebox then differed run to run (KL 0.0004-0.0017). At factory voltage and clocks it repeats bit for bit
+again. The `ALMOND_WIDE_PROMPT` measurements above were taken before the reset.

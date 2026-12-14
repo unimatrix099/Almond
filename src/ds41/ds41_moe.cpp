@@ -43,6 +43,7 @@
 #include "almond/core/pinned.hpp"
 #include "almond/kernels/iq_kernels.hpp"
 #include "almond/kernels/native_mmvq.hpp"
+#include "ggml.h"   // ALMOND_CHUNK_CHECK: the reference dequantization (type traits)
 
 #include <cuda_runtime.h>
 #include <cuda_profiler_api.h>
@@ -4897,6 +4898,65 @@ void chunk_pstage_issue(Ds41MoeImpl& im, int64_t layer) {
 
 // cf >= 0 (per-expert geometry): only the entries whose expert is of class cf; `first` uploads and quantizes the
 // activations, `last` takes the weighted sum (each entry's parts row is written by exactly one class pass)
+// ALMOND_CHUNK_CHECK=<layer> (diagnostic, 2026-12-14): in layer <layer>'s first prompt chunk call, the first
+// ALMOND_CHUNK_CHECK_TOK (16) tokens' expert outputs (c_parts, before the weighted sum) against a double-precision
+// reference on the host: the expert's three matrices dequantized by ggml's own to_float, the activations NOT quantized,
+// SwiGLU clamped as the model does.  Prints each path's relative L2 error ||gpu - ref|| / ||ref|| (mean, max) - which
+// kernel path is closer to the model's exact arithmetic.  Measurement only: the run's results are untouched.
+static int chunk_check_layer() {
+    static const int l = std::getenv("ALMOND_CHUNK_CHECK") ? std::atoi(std::getenv("ALMOND_CHUNK_CHECK")) : -1;
+    return l;
+}
+struct ChunkCheckBlob {
+    almond::kernels::NativeExpertLayout GL;   // the expert's own class layout (types, offsets)
+    std::vector<uint8_t> bytes;
+};
+static void chunk_check_report(int64_t H, int64_t K, int n, const int32_t* ids,
+                               const std::map<int, ChunkCheckBlob>& blobs,
+                               const std::vector<float>& xh, const std::vector<float>& parts) {
+    const bool mmq = std::getenv("ALMOND_MMQ_IQ1M") && std::getenv("ALMOND_MMQ_IQ1M")[0] == '1';
+    const int ntok = std::min(n, std::getenv("ALMOND_CHUNK_CHECK_TOK") ? std::atoi(std::getenv("ALMOND_CHUNK_CHECK_TOK")) : 16);
+    double sum_rel = 0, max_rel = 0;
+    int cnt = 0, missing = 0;
+    std::vector<float> row((size_t) std::max<int64_t>(H, 8192));
+    for (int t = 0; t < ntok; ++t)
+        for (int64_t k = 0; k < K; ++k) {
+            const int e = ids[(size_t) (t * K + k)];
+            auto it = blobs.find(e);
+            if (it == blobs.end()) { ++missing; continue; }
+            const almond::kernels::NativeExpertLayout& GL = it->second.GL;
+            const int64_t FF = GL.n_ff;
+            const int gt = GL.gu_type, ut = GL.up_type >= 0 ? GL.up_type : GL.gu_type, dt = GL.d_type;
+            const float lim = GL.swiglu_limit;
+            const uint8_t* b = it->second.bytes.data();
+            const float* x = xh.data() + (size_t) t * H;
+            std::vector<double> h((size_t) FF);
+            const size_t rg = ggml_row_size((ggml_type) gt, H), ru = ggml_row_size((ggml_type) ut, H), rd = ggml_row_size((ggml_type) dt, FF);
+            for (int64_t f = 0; f < FF; ++f) {
+                double g = 0, u = 0;
+                ggml_get_type_traits((ggml_type) gt)->to_float(b + (size_t) f * rg, row.data(), H);
+                for (int64_t i = 0; i < H; ++i) g += (double) row[(size_t) i] * x[i];
+                ggml_get_type_traits((ggml_type) ut)->to_float(b + GL.up_off + (size_t) f * ru, row.data(), H);
+                for (int64_t i = 0; i < H; ++i) u += (double) row[(size_t) i] * x[i];
+                if (std::isfinite(lim)) { g = std::min(g, (double) lim); u = std::max(-(double) lim, std::min(u, (double) lim)); }
+                h[(size_t) f] = g / (1.0 + std::exp(-g)) * u;
+            }
+            double num = 0, den = 0;
+            const float* got = parts.data() + (size_t) (t * K + k) * H;
+            for (int64_t r = 0; r < H; ++r) {
+                ggml_get_type_traits((ggml_type) dt)->to_float(b + GL.down_off + (size_t) r * rd, row.data(), FF);
+                double o = 0;
+                for (int64_t f = 0; f < FF; ++f) o += (double) row[(size_t) f] * h[(size_t) f];
+                num += (got[r] - o) * (got[r] - o);
+                den += o * o;
+            }
+            const double rel = std::sqrt(num / std::max(den, 1e-300));
+            sum_rel += rel; max_rel = std::max(max_rel, rel); ++cnt;
+        }
+    std::fprintf(stderr, "chunk check: path %s, %d expert rows (%d not captured): ||gpu-ref||/||ref|| mean %.4e max %.4e\n",
+                 mmq ? "MMQ (ALMOND_MMQ_IQ1M)" : "default", cnt, missing, cnt ? sum_rel / cnt : 0.0, max_rel);
+}
+
 // x_dev (run_chunk_xdev, a "wide" call, ALMOND_WIDE_PROMPT; ported from Xolotl's STRATA_WIDE_PROMPT, rb9): the n input
 // rows are already on the card and the sums go to out_dev - no c_x, no c_out, no pinned landing pad, and the MMVQ
 // buffers only when a launch needs them (the MMQ path never does).  Same kernels on the same rows: the classic bits.
@@ -5173,8 +5233,23 @@ bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
         gp.m_ctx->run(p, gp.s);
     };
 #endif
+    // ALMOND_CHUNK_CHECK: this layer's launched blobs, copied off the card as they are launched (the stage halves are reused)
+    static int chk_done = 0;
+    const bool chk = chunk_check_layer() == (int) layer && chk_done == 0;
+    static std::map<int, ChunkCheckBlob> chk_blobs;
+    if (chk && first_pass) chk_blobs.clear();
     auto launch = [&](const std::vector<int32_t>& es, const std::vector<unsigned long long>& ptrs) {
         if (es.empty()) return;
+        if (chk) {
+            ck(cudaStreamSynchronize(gp.s), "chunk check sync");
+            for (size_t q = 0; q < es.size(); ++q) {
+                if (chk_blobs.count(es[q])) continue;
+                ChunkCheckBlob& v = chk_blobs[es[q]];
+                v.GL = GL;
+                v.bytes.resize((size_t) BL);
+                ck(cudaMemcpy(v.bytes.data(), (const void*) ptrs[q], (size_t) BL, cudaMemcpyDeviceToHost), "chunk check blob");
+            }
+        }
 #if defined(DS4_MOE_MMQ)
         bool strided = use_mmq;
         for (size_t q = 1; strided && q < ptrs.size(); ++q) strided = ptrs[q] == ptrs[0] + q * (unsigned long long) SL;
@@ -5513,6 +5588,14 @@ bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
         st.wall_ms = now_ms() - t0;
         im.st.add(st);
         return true;
+    }
+    if (chk) {   // every class pass has written its parts: the check, once
+        chk_done = 1;
+        ck(cudaStreamSynchronize(gp.s), "chunk check sync");
+        std::vector<float> xh((size_t) n * (size_t) H), parts((size_t) NE * (size_t) H);
+        ck(cudaMemcpy(xh.data(), XD, xh.size() * 4, cudaMemcpyDeviceToHost), "chunk check x");
+        ck(cudaMemcpy(parts.data(), gp.c_parts, parts.size() * 4, cudaMemcpyDeviceToHost), "chunk check parts");
+        chunk_check_report(H, K, n, ids, chk_blobs, xh, parts);
     }
     // ---- outputs: the top-k mix on the card, n rows back ----
     ck(cudaMemcpyAsync(gp.c_w, w, sizeof(float) * (size_t) NE, cudaMemcpyHostToDevice, gp.s), "c_w");
