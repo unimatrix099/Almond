@@ -63,10 +63,10 @@ desc() {
         qwen)                echo "Qwen3.8-Flash-Next UD-Q4_K_XL (Unsloth Dynamic 3.1) + its pack: two cards      111 GB";;
         qwen-mtp)            echo "Qwen MTP draft block (the BF16 checkpoint's mtp.* tensors, 5.2 GB read, kept 0.8 GB)";;
         qwen-vision)         echo "Qwen image encoder (mmproj BF16)                                                     0.9 GB";;
-        qwen4)               echo "Qwen4-35B-A3B UD-Q4_K_XL shard 1 (Unsloth Dynamic) + n-gram table Q8_0         46.5 GB";;
+        qwen4)               echo "Qwen4-35B-A3B Q4 (UD-Q4_K_XL, Unsloth Dynamic) + n-gram table Q8_0: the faster  46.5 GB";;
         qwen4-mtp)           echo "Qwen4-35B-A3B MTP draft block (the BF16 checkpoint's mtp.* tensors, 1.7 GB read, kept 0.3 GB)";;
         qwen4-vision)        echo "Qwen4-35B-A3B image encoder (mmproj BF16)                                         0.9 GB";;
-        qwen4-q8)            echo "Qwen4-35B-A3B Q8_0 (Unsloth): the KL reference for measurements, no configuration 60.0 GB";;
+        qwen4-q8)            echo "Qwen4-35B-A3B Q8 (Q8_0, Unsloth): the closer to the original weights, one card    60.0 GB";;
         qwen27)              echo "Qwen3.8-27B dense, GSQ-RCO IQ3_S + MTP block (ISTA-DASLab), one card           12.1 GB";;
         qwen27-q8)           echo "Qwen3.8-27B dense, Q8_0 + MTP block (unsloth), two cards                       29.0 GB";;
         qwen27-vision)       echo "Qwen3.8-27B image encoder (mmproj BF16)                                          0.9 GB";;
@@ -96,7 +96,7 @@ files() {   # the files that make the item present
         qwen4)               echo "$Q4_SHARD1"; echo "$Q4_NGRAM"; echo "$M/qwen4-35b-pack/native_experts.txt";;
         qwen4-mtp)           echo "$M/qwen4-mtp/experts.bin"; echo "$M/qwen4-mtp/draft_vocab.bin";;
         qwen4-vision)        echo "$Q4D/mmproj-BF16.gguf"; echo "$Q4D/Qwen4-35B-A3B-vocab.gguf";;
-        qwen4-q8)            echo "$Q4_Q8_SHARDS";;
+        qwen4-q8)            echo "$Q4_Q8_SHARDS"; echo "$M/qwen4-35b-q8-pack/index.txt";;
         qwen27)              echo "$Q27/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf"; echo "$Q27/tokenizer";;
         qwen27-q8)           echo "$Q27/Qwen3.8-27B-Q8_0.gguf"; echo "$Q27/tokenizer";;
         qwen27-vision)       echo "$Q27/mmproj-Qwen3.8-27B-BF16.gguf";;
@@ -200,7 +200,14 @@ with open(sys.argv[1], "wb") as f:
                              # predates "qwen4"); needs the model's shard 1 (the qwen4 item)
                              [ "$DRY_RUN" = 1 ] || [ -s "$Q4D/Qwen4-35B-A3B-vocab.gguf" ] ||
                                  "$PY" "$R/tools/qwen/vocab_gguf.py" "$Q4_SHARD1" "$Q4D/Qwen4-35B-A3B-vocab.gguf";;
-        qwen4-q8)            for f in $Q4_Q8_SHARDS; do get $Q4_REPO Q8_0/$(basename "$f") "$f"; done;;
+        qwen4-q8)            for f in $Q4_Q8_SHARDS; do get $Q4_REPO Q8_0/$(basename "$f") "$f"; done
+                             # local/qwen4-q8-local.json reads the pack made from it; the n-gram table stays in shard 2
+                             [ "$DRY_RUN" = 1 ] || [ -s "$M/qwen4-35b-q8-pack/index.txt" ] ||
+                                 "$PY" "$R/tools/qwen/iq_pack.py" --gguf "$Q4D/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf" \
+                                     --out "$M/qwen4-35b-q8-pack" --compat-bf16
+                             # the expert ranking is the model's routing, the same as Q4's (the routers stay float)
+                             [ "$DRY_RUN" = 1 ] || [ -s "$R/local/qwen4-q8-expert-profile.bin" ] ||
+                                 { [ -s "$R/local/qwen4-expert-profile.bin" ] && cp "$R/local/qwen4-expert-profile.bin" "$R/local/qwen4-q8-expert-profile.bin"; };;
         qwen-mtp)            [ -s "$M/qwen38-mtp/experts.bin" ] && { echo "have   qwen38-mtp"; return; }
                              [ "$DRY_RUN" = 1 ] && { echo "get    Qwen/Qwen3.8-Flash-Next mtp.* tensors (5.2 GB of range reads)"; return; }
                              # the checkpoint's 31 mtp.* tensors (HTTP ranges of 28 shards, SHA256-checked), packed with
@@ -307,7 +314,7 @@ fit() {   # why an item does not fit this machine, or nothing
         hy4-vision)          cards=2; ram=120;;
         hy4)                 cards=2; ram=120;;   # the 52.3 GiB pinned expert arena
         inkling-q8)          cards=2;;
-        qwen4-q8)            cards=2;;            # 60 GB of weights            # 27.8 GB of weights
+        qwen4-q8)            ram=100;;            # 60 GB of weights: what card 0 does not hold stays in RAM
     esac
     [ "$CARDS" -lt $cards ] && { echo "needs $cards cards of 24 GB"; return; }
     [ "$RAM_GB" -lt $ram ] && { echo "needs ~128 GB of RAM"; return; }
@@ -327,6 +334,7 @@ show() {
     if [ "$CARDS" -ge 2 ]; then
         echo "  Qwen3.8-27B: qwen27 (IQ3_S, one card, the fastest, 192K context) or qwen27-q8 (Q8_0, the closest to the"
         echo "               original weights, both cards, 256K)"
+    echo "  Qwen4-35B-A3B: qwen4 (Q4, the faster) or qwen4-q8 (Q8, the closer to the original weights); either one card"
     elif [ "$CARDS" = 1 ]; then
         echo "  Qwen3.8-27B: qwen27 (IQ3_S, fits one card with its MTP block); qwen27-q8 needs two cards"
         echo "  GLM-5.3-Flash, Qwen3.8-Flash-Next, Hy4-flash and inkling-1m need two cards; DeepSeek and inkling run on one"
