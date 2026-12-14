@@ -219,6 +219,20 @@ token. The wide linears (`nj >= 512`, the pre-Hadamard variant) average 115 us a
 `--exl3-dense` stays opt-in; the pack alone with its linears made Q8_0 at load (no `--exl3-dense`) decodes at 24.3 tok/s
 (Maya-S trunk 22.7) with KL 0.3282 (Maya-S 0.535).
 
+### `--exl3-dense` through the server: kept off (2026-12-14)
+
+`local/hy4-local.json` (two cards, 128K, power-tune on, both PCIe links at their best) against the same with
+`--exl3-dense`, arms alternated, 2 rounds; decode = `speed.py`'s three prompts (600 tokens), prefill = one 16,594-token
+prompt:
+
+| | decode tok/s | prefill tok/s |
+| --- | --- | ---: |
+| dense linears as Q8_0 (the configuration) | 26.7 / 28.1 / 26.8 (27.2), 28.0 / 28.4 / 27.8 (28.1) | 543.2, 532.1 |
+| `--exl3-dense` | 22.4 / 22.3 / 21.3 (22.0), 20.9 / 21.6 / 22.1 (21.5) | 419.7, 343.0 |
+
+-22% decode and -21 to -36% prefill for KL 0.320-0.321 against 0.328 (above): the Q8_0 linears stay the default,
+`--exl3-dense` an option.
+
 ### The served configuration: the pack alone (2026-12-03)
 
 `local/hy4-exl3-local.json` now runs `-m models/hy4-exl3-3.0` with its linears made Q8_0 at load (no Maya-S, no
