@@ -16,7 +16,7 @@ engine `build-inkling/almond-inkling-native`.
 - **Qwen3.8-Flash-Next** as [Unsloth's UD-Q4_K_XL GGUF](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF)
   (four shards, 111 GB) on two cards with at most 56 GiB of experts in RAM, with its MTP draft block from the BF16
   checkpoint (`src/qwen`).
-- **Qwen4-35B-A3B** as Unsloth's UD-Q4_K_XL shard 1 and its Q8_0 n-gram table (46.5 GB) on card 0, the same path compiled for its shape
+- **Qwen4-35B-A3B** as Unsloth's Q8_0 (60 GB) on card 0 and RAM, the same path compiled for its shape
   (`build-qwen4`), with its MTP block (docs/qwen4/PLAN.md).
 - **Qwen3.8-27B** (dense) as the [ISTA-DASLab GSQ-RCO IQ3_S GGUF](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF)
   (11.28 GiB, its MTP block in the same file) on ggml graphs (`src/qwen35`); or
@@ -37,7 +37,7 @@ downloaded switches to its `-vision` twin by itself):
 | GLM-5.3-Flash | `glm` (default of `./almond`) | 2 | 256K | `local/glm-local.json` |
 | Qwen3.8-Flash-Next | `qwen` | 2 | 256K | `local/qwen-local.json` |
 | | `qwen-1m` (YaRN x4, not measured yet) | 2 | 1M | `local/qwen-1m-local.json` |
-| Qwen4-35B-A3B | `qwen4` | 1 | 256K | `local/qwen4-local.json` |
+| Qwen4-35B-A3B | `qwen4-q8` (Q8_0, the experts card 0 does not hold in RAM) | 1 | 256K | `local/qwen4-q8-local.json` |
 | Qwen3.8-27B | `qwen27` | 1 | 192K | `local/qwen27-local.json` |
 | | `qwen27-q8` | 2 | 256K | `local/qwen27-q8-local.json` |
 | Hy4-flash | `hy4` | 2 | 128K | `local/hy4-local.json` |
@@ -57,7 +57,7 @@ NVMe. Each line names when and how it was measured; the details are in the linke
 | DeepSeek-V4.1-Flash | 23.2-23.7 tok/s (300 tokens), 18.4-19.2 at 17K | 433-459 tok/s at 17K | one-shot, ROCm 7.14, 2026-10-26 ([V41_EXACT_FAST](docs/ds4/V41_EXACT_FAST.md)) |
 | GLM-5.3-Flash | 33.8 tok/s | 492-510 tok/s at 18.9K | server, 2026-11-02 / 2026-11-28 ([MODELS](docs/MODELS.md), [HIPBLASLT_TUNING](docs/HIPBLASLT_TUNING.md)) |
 | Qwen3.8-Flash-Next | 73.5 tok/s | 20K tokens in 23-25 s | server, 2026-11-28 ([MODELS](docs/MODELS.md)) |
-| Qwen4-35B-A3B | 133.7 tok/s with MTP | 3,141 tok/s at 11K | server / one-shot, 2026-12-04 ([qwen4](docs/qwen4/PLAN.md)) |
+| Qwen4-35B-A3B Q8_0 | 67.3 tok/s with MTP (113 tokens) | | server, 2026-12-14 ([MODELS](docs/MODELS.md)) |
 | Qwen3.8-27B IQ3_S | 73.3 tok/s with MTP | | one-shot greedy, 2026-11-07 ([MODELS](docs/MODELS.md)) |
 | Hy4-flash (128K) | code 32.2, prose 21.8 tok/s | 505-564 tok/s at 8.5K | server, 2026-12-05 ([EXL3](docs/hy4/EXL3.md)) |
 | Inkling 2 Mini | 55-64 tok/s | 1,500 tok/s at 5.7K, 1,047 at 48K | server, 2026-11-24 ([ENGINE](docs/inkling/ENGINE.md)) |
@@ -65,7 +65,7 @@ NVMe. Each line names when and how it was measured; the details are in the linke
 Quality: DeepSeek reads ppl 10.37 on Lucebox's held-out set (the FP8 checkpoint itself 8.56); GLM PPL 13.51 over
 4,080 tokens (13.44 without the late-layer miss skip); Qwen3.8-27B PPL 6.1552 against llama.cpp's 6.1542 on the same
 text; Hy4's EXL3 pack KL 0.328 from a Q8_0 reference (the Maya-S GGUF it replaced: 0.535); Inkling KL 0.00557 from
-its Q8_0; Qwen4 KL 0.0280 from its Q8_0.
+its Q8_0; Qwen4 runs its Q8_0 itself (the UD-Q4_K_XL, KL 0.0280 from it, removed on 2026-12-14).
 
 ## Requirements
 

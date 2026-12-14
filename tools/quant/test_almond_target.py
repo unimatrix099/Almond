@@ -15,7 +15,7 @@ def model(arch, n_embd, n_layer):
 class Target(unittest.TestCase):
     def test_qwen4(self):
         t, _ = A.target(model("qwen4exp", 2048, 41))
-        self.assertEqual((t["template"], t["pack"], t["router"]), ("local/qwen4-local.json", True, "qwen"))
+        self.assertEqual((t["template"], t["pack"], t["router"]), ("local/qwen4-q8-local.json", True, "qwen"))
 
     def test_27b_by_size(self):
         m = model("qwen35", 5120, 65)

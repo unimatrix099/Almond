@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on `src/qwen` (plan 2026-12-04, done: `local/qwen4-local.json`)
+# Qwen4-35B-A3B on `src/qwen` (plan 2026-12-04, done: `local/qwen4-local.json`, UD-Q4_K_XL; since 2026-12-14 the Q8_0 alone, `local/qwen4-q8-local.json`, and the UD-Q4_K_XL configuration and fetch item are removed: the numbers below are the Q4's)
 
 Qwen4-35B-A3B (Apache 2.0, released 2026-12-03/04) is the architecture of Qwen3.8-Flash-Next (`qwen4exp` in
 llama.cpp: Gated DeltaNet with Qwen Sparse Attention every fourth layer, hyper-connections, the PLE n-gram table, an

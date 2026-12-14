@@ -29,7 +29,7 @@ import quant_core as qc
 # router entry takes (local/router.json). The shapes are those of the files the templates run (2026-12-09).
 TARGETS = [
     {"name": "Qwen4-35B-A3B", "arch": {"qwen4exp"}, "n_embd": 2048, "pack": True, "router": "qwen",
-     "templates": [(None, "local/qwen4-local.json")]},
+     "templates": [(None, "local/qwen4-q8-local.json")]},
     {"name": "Qwen3.8-Flash-Next", "arch": {"qwen4exp"}, "n_embd": 2560, "pack": True, "router": "qwen",
      "templates": [(None, "local/qwen-local.json")]},
     {"name": "Qwen3.8-27B", "arch": {"qwen35"}, "n_embd": 5120, "n_layer": 65, "pack": False, "router": "qwen27",

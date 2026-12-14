@@ -16,8 +16,7 @@ Xylolabs files), named as they were then.
 | GLM-5.3-Flash | `glm-5.3-flash` | `local/glm-local.json` (`-vision`) | 2 | 256K |
 | Qwen3.8-Flash-Next | `qwen3.8-flash-next-q4` | `local/qwen-local.json`, UD-Q4_K_XL, images on | 2 | 256K |
 | | `qwen3.8-flash-next-q4-1m` | `local/qwen-1m-local.json`, YaRN x4, not measured yet | 2 | 1M |
-| Qwen4-35B-A3B | `qwen4-35b-a3b-q4` | `local/qwen4-local.json`, UD-Q4_K_XL with the Q8_0 n-gram table, MTP, images on (docs/qwen4/PLAN.md) | 1 | 256K |
-| Qwen4-35B-A3B | `qwen4-35b-a3b-q8` | `local/qwen4-q8-local.json` (2026-12-14), Unsloth's Q8_0 (60 GB, `local/fetch.sh qwen4-q8`, pack `models/qwen4-35b-q8-pack`), the Q4 configuration's settings, the n-gram table from the Q8_0's own shard 2; the experts card 0 does not hold stay in RAM. Through the server: a 37-token question, 113 tokens at 67.3 tok/s | 1 | 256K |
+| Qwen4-35B-A3B | `qwen4-35b-a3b-q8` | `local/qwen4-q8-local.json` (2026-12-14), Unsloth's Q8_0 (60 GB, `local/fetch.sh qwen4-q8`, pack `models/qwen4-35b-q8-pack`), the settings of the UD-Q4_K_XL configuration (`local/qwen4-local.json`, removed on 2026-12-14 to keep the Q8_0 alone; its numbers stay below and in docs/qwen4/PLAN.md), the n-gram table from the Q8_0's own shard 2; the experts card 0 does not hold stay in RAM. Through the server: a 37-token question, 113 tokens at 67.3 tok/s | 1 | 256K |
 | Qwen3.8-27B | `qwen3.8-27b` | `local/qwen27-local.json` (`-vision`), IQ3_S, MTP 3 | 1 | 192K |
 | | `qwen3.8-27b-q8` | `local/qwen27-q8-local.json`, Q8_0, `--tp` | 2 | 256K |
 | Hy4-flash | `hy4-flash` | `local/hy4-local.json` (`-vision`), the EXL3 3.0 bpw pack, MTP + DFly2 (docs/hy4/EXL3.md) | 2 | 128K |
