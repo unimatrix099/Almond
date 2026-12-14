@@ -943,16 +943,19 @@ Both paths are ~1% from the exact arithmetic (the 8-bit activations both use), w
 differently, so the results differ: Lucebox (one card, factory settings, where two runs without it are bit-identical,
 KL 0.0): ppl 10.3394 -> 10.3593 (+0.19%), KL 0.0168, same top-1 95.0%. Kept on the evidence of the table above.
 
-Speed, one-shot, the configuration's flags:
+Speed, one-shot, the configuration's flags, cards at factory voltage and clocks, 2 runs each (tok/s, experts s):
 
-| | 17K prompt | experts | 64K prompt, 2 runs | experts |
-| --- | ---: | ---: | ---: | ---: |
-| MMVQ | 588.2 tok/s | 18.7 s | 730.8 / 728.1 | 51.6 / 52.5 s |
-| `ALMOND_MMQ_IQ1M=1` | 643.3 tok/s | 14.0 s | 834.4 / 844.7 | 39.4 / 38.4 s |
+| | 17K prompt | 64K prompt |
+| --- | ---: | ---: |
+| MMVQ | 525.3 / 510.5 (20.8 / 19.1 s) | 640.7 / 637.0 (59.7 / 59.8 s) |
+| `ALMOND_MMQ_IQ1M=1` | 547.0 / 544.2 (19.1 / 19.1 s) | 758.9 / 710.7 (44.3 / 48.8 s) |
 
-At 64K the file wait grows (10.9 -> 20.8-29.8 s): the kernels now wait for the drive, where `ALMOND_WIDE_PROMPT`'s
-fewer sweeps may now pay (not measured yet). Both two-card configurations take it.
++5% at 17K, +11-19% at 64K. (First measured with the cards overclocked, see the note below: 64K 730 -> 840, 17K
+588 -> 643.) `ALMOND_WIDE_PROMPT` on top of it, 64K, factory clocks, 2 rounds: batch 8192 without it 785.5 / 781.4,
+with it at 8192 782.0 / 795.1, 12288 783.5 / 791.9, 16384 746.0 / 796.8 tok/s - the file reads 11,000 -> 7,000, the
+time the same: still off. Both two-card configurations take `ALMOND_MMQ_IQ1M`.
 
 Note (2026-12-14): until this morning the cards ran with a -150 mV undervolt, a 3000 MHz clock limit and memory at
 1300 MHz; Lucebox then differed run to run (KL 0.0004-0.0017). At factory voltage and clocks it repeats bit for bit
-again. The `ALMOND_WIDE_PROMPT` measurements above were taken before the reset.
+again. The `ALMOND_WIDE_PROMPT` section's measurements and the IQ1_M Lucebox run with KL 0.0168 were taken before
+the reset; the IQ1_M Lucebox result was repeated at factory settings (the numbers above).
