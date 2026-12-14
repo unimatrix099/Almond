@@ -42,6 +42,17 @@ bool env_on(const char * k, bool dflt) {
     return e ? std::atoi(e) != 0 : dflt;
 }
 
+// ALMOND_WIDE_PROMPT=1 (opt-in; ds41_generate's wide prompt batches, ported from Xolotl's STRATA_WIDE_PROMPT): fewer
+// bytes per state column.  The FFN's hc state (hap) lives in the x_state columns it replaces - x_state is dead from the
+// attention's hc_post until finish writes the new state back - and the MoE input stays on the card (the tier reads
+// o_fn; no host_fn copy).  hap and x_state are then one memory, so the two hc_posts that read one and write the other
+// (the attention's h, the finish) go through a copy instead of computing in place (ALMOND_DENSE_ALIAS /
+// ALMOND_FINISH_ALIAS): an in-place hc_post mixes the HC streams of a column and would read rows it already wrote.
+bool wide_prompt() {
+    static const bool on = env_on("ALMOND_WIDE_PROMPT", false);
+    return on;
+}
+
 // The decode graphs are built once and reused; stamping a uid lets ggml-cuda reuse its captured CUDA graph.  One
 // allocator serves every cached graph (they run one at a time); when it has to grow, every graph allocated before
 // is re-allocated on its next use (the epoch), as tools/ds4/ds4_dense.cpp alloc_graph does.
@@ -955,7 +966,8 @@ static ggml_cgraph * build_attn(Ds41Dense::Impl & im, ggml_context * gc, int il,
     auto out_to = [&](ggml_tensor * t, ggml_tensor * dst) { outs.push_back(alias_into(t, dst) ? t : ggml_cpy(gc, t, dst)); };
     // the fused router first: expanding its weights visits the nodes in the order the fusion matches
     if (fused_ids) ggml_build_forward_expand(gf, fused_wts);
-    out_to(h, b.cols3(im.hap, D, HC, n, col0));
+    if (wide_prompt()) outs.push_back(ggml_cpy(gc, h, b.cols3(im.hap, D, HC, n, col0)));   // hap = x_state: never in place
+    else out_to(h, b.cols3(im.hap, D, HC, n, col0));
     outs.push_back(ggml_cpy(gc, f_post, b.cols2(im.post_f, HC, n, col0)));
     out_to(f_comb, b.cols3(im.comb_f, HC, HC, n, col0));
     out_to(se, b.cols2(im.shexp, D, n, col0));
@@ -1085,7 +1097,7 @@ static ggml_cgraph * build_finish(Ds41Dense::Impl & im, ggml_context * gc, int64
     // reads hap / post_f / comb_f / out, never x_state), one device copy a layer fewer; the same bits
     static const bool fin_alias = std::getenv("ALMOND_FINISH_ALIAS") && std::getenv("ALMOND_FINISH_ALIAS")[0] == '1';
     ggml_tensor * dst = b.cols3(im.x_state, D, HC, n, col0);
-    ggml_build_forward_expand(gf, fin_alias && alias_into(x, dst) ? x : ggml_cpy(gc, x, dst));
+    ggml_build_forward_expand(gf, fin_alias && !wide_prompt() && alias_into(x, dst) ? x : ggml_cpy(gc, x, dst));
     return gf;
 }
 
@@ -1212,7 +1224,10 @@ static bool alloc_cols(Ds41Dense::Impl & im, int64_t NC, std::string & err) {
     const int64_t D = im.D, HC = im.HC;
     im.x_state = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, HC, NC);
     im.pre_state = ggml_new_tensor_2d(c, GGML_TYPE_F32, HC, NC);
-    im.hap = ggml_new_tensor_3d(c, GGML_TYPE_F32, D, HC, NC);
+    // wide: every reader of a column's x_state (the Engram add, the hc mixes, hc_pre, hc_post) feeds h, so the write of
+    // h over it comes after them in the graph's order; finish reads it and writes the new state over it (via a copy)
+    im.hap = wide_prompt() ? ggml_view_3d(c, im.x_state, D, HC, NC, im.x_state->nb[1], im.x_state->nb[2], 0)
+                           : ggml_new_tensor_3d(c, GGML_TYPE_F32, D, HC, NC);
     im.post_f = ggml_new_tensor_2d(c, GGML_TYPE_F32, HC, NC);
     im.comb_f = ggml_new_tensor_3d(c, GGML_TYPE_F32, HC, HC, NC);
     im.shexp = ggml_new_tensor_2d(c, GGML_TYPE_F32, D, NC);
@@ -1242,7 +1257,7 @@ static bool alloc_cols(Ds41Dense::Impl & im, int64_t NC, std::string & err) {
     // a 2193.81 MiB allocation later failed with 6.83 GiB "free" - name the owner before sizing anything).
     if (std::getenv("ALMOND_VRAM_TRACE")) {
         double tot = 0;
-        for (ggml_tensor * t = ggml_get_first_tensor(c); t; t = ggml_get_next_tensor(c, t)) tot += (double) ggml_nbytes(t);
+        for (ggml_tensor * t = ggml_get_first_tensor(c); t; t = ggml_get_next_tensor(c, t)) tot += t->view_src ? 0.0 : (double) ggml_nbytes(t);
         std::fprintf(stderr, "vram trace: state NC=%d wants %.2f GiB (i_eng %lld x %d = %.2f GiB each, i_wmask %.1f MiB, "
                              "i_widx %.1f MiB)\n", NC, tot / 1073741824.0, (long long) im.EC, (int) im.ED,
                      (double) ggml_nbytes(im.i_eng[0]) / 1073741824.0, (double) ggml_nbytes(im.i_wmask) / 1048576.0,
@@ -1430,7 +1445,7 @@ bool Ds41Dense::init(const std::string & path, const Ds41DenseConfig & cfg, std:
     im.allo_pass.a = ggml_gallocr_new(ggml_backend_get_default_buffer_type(im.backend));
     if (!alloc_cols(im, im.NC, err)) return false;
     // the host mirrors are sized for the largest batch once (pinned registrations must not move)
-    im.host_fn.resize((size_t) (D * NCM));
+    im.host_fn.resize((size_t) (D * (wide_prompt() ? im.S : NCM)));   // wide: the batch's fn rows stay on the card
 #ifdef DS41_HAVE_CUDA
     // pinned: the fn rows go device -> host -> the tier's device input every layer (pageable copies ran at ~2 GB/s)
     if (!im.cpu && !im.host_fn.empty()) ggml_backend_cuda_register_host_buffer(im.host_fn.data(), im.host_fn.size() * 4);
@@ -1782,7 +1797,8 @@ bool Ds41Dense::attn_router_span(int il, int col0, int n) {
     ggml_free(gc);
     if (!ok) return false;
     // the sub-batch's ids / wts / fn land at its own batch columns (token-major: token col0+t at t * NU / t * D)
-    ggml_backend_tensor_get_async(im.backend, im.o_fn, im.host_fn.data() + (size_t) col0 * im.D, (size_t) col0 * im.D * 4, (size_t) n * im.D * 4);
+    if (!wide_prompt())   // wide: fn stays on the card (batch_fn_dev)
+        ggml_backend_tensor_get_async(im.backend, im.o_fn, im.host_fn.data() + (size_t) col0 * im.D, (size_t) col0 * im.D * 4, (size_t) n * im.D * 4);
     ggml_backend_tensor_get_async(im.backend, im.o_ids, im.host_ids.data() + (size_t) col0 * im.NU, (size_t) col0 * im.NU * 4, (size_t) n * im.NU * 4);
     ggml_backend_tensor_get_async(im.backend, im.o_wts, im.host_wts.data() + (size_t) col0 * im.NU, (size_t) col0 * im.NU * 4, (size_t) n * im.NU * 4);
     ggml_backend_synchronize(im.backend);
@@ -1828,6 +1844,7 @@ int Ds41Dense::batch_size() const { return (int) p_->batch; }
 const int32_t * Ds41Dense::batch_ids() const { return p_->host_ids.data(); }
 const float * Ds41Dense::batch_wts() const { return p_->host_wts.data(); }
 const float * Ds41Dense::batch_fn() const { return p_->host_fn.data(); }
+const float * Ds41Dense::batch_fn_dev() const { return p_->cpu || !p_->o_fn ? nullptr : (const float *) p_->o_fn->data; }
 
 bool Ds41Dense::attn_router(int il, int * ids, float * wts, const float ** fn_host, ggml_tensor ** fn_dev) {
     Impl & im = *p_;

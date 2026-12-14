@@ -88,6 +88,8 @@ public:
     virtual const int32_t * batch_ids() const = 0;
     virtual const float * batch_wts() const = 0;
     virtual const float * batch_fn() const = 0;
+    /// the batch's MoE-input rows on the card (ALMOND_WIDE_PROMPT); null where the trunk keeps none there
+    virtual const float * batch_fn_dev() const { return nullptr; }
     virtual int batch_size() const = 0;
     virtual bool upload_routed(const float * routed_host, int B) = 0;
     virtual float * routed_dev() = 0;

@@ -1159,15 +1159,28 @@ int ds41_main(int argc, char ** argv) {
     std::vector<int> cids((size_t) NP * top_k);
     std::vector<float> cw((size_t) NP * top_k), crouted((size_t) NP * n_embd), clog;
     const bool routed_host = std::getenv("ALMOND_ROUTED_HOST") != nullptr;
+    // ALMOND_WIDE_PROMPT=1 (opt-in, ported from Xolotl's STRATA_WIDE_PROMPT, rb9): wider layer-major prompt batches.  The
+    // dense half keeps the FFN's hc state in x_state and the MoE input on the card, and the tier reads it there and holds
+    // only the buffers it uses (Ds41MoeTier::run_chunk_xdev), so a batch column costs less VRAM; every batch is one tier
+    // call per layer (each call sweeps the layer's experts once).  Batches are whole sub-batches and never end inside the
+    // enc-skip replay window (either would run layers 21-39 for an extra batch).  Same kernels and sums per token.
+    const bool wide = std::getenv("ALMOND_WIDE_PROMPT") && std::atoi(std::getenv("ALMOND_WIDE_PROMPT")) != 0;
+    if (wide && (routed_host || mc.cpu_only || !tier.chunk_xdev_ok())) {
+        // the dense half no longer copies the MoE input to the host, so a host-row tier call would read stale rows
+        std::fprintf(stderr, "ds41_generate: ALMOND_WIDE_PROMPT needs a GPU tier and no ALMOND_ROUTED_HOST\n");
+        return 2;
+    }
+    if (wide && PB > 1) std::fprintf(stderr, "wide prompt: on (the MoE input on the card, one tier call per layer and batch)\n");
     std::vector<float> brouted;                    // the layer-major path's routed sums (n_embd * B)
-    if (PB > 0) brouted.resize((size_t) n_embd * (size_t) PB);
+    if (PB > 0 && !wide) brouted.resize((size_t) n_embd * (size_t) PB);
     // a single run_chunk call streams layer l's experts once for its n tokens; the card's chunk buffers (dominated by
     // c_parts = n * top_k * n_embd * 4) must fit ~1 GiB, so a larger batch is run in pieces (each streams once again)
     // budget 3 GB by default (ALMOND_CHUNK_BUDGET_GB): at B=8192 the old 1 GB cap split every layer into 2 pieces and each
     // piece re-uploaded the whole layer over PCIe (1.97M vs 0.98M expert copies); the prompt has ~12 GiB of VRAM free
     // (the VRAM expert cache is only seeded after the prompt, from the memory measured then)
     const double chunk_budget = std::getenv("ALMOND_CHUNK_BUDGET_GB") ? std::atof(std::getenv("ALMOND_CHUNK_BUDGET_GB")) * 1e9 : 3.0e9;
-    const int piece = (int) std::max<int64_t>(1, (int64_t) chunk_budget / std::max<int64_t>(1, (int64_t) n_embd * 4 * (top_k + 3)));
+    const int piece = wide ? std::max(1, PB)   // wide: the batch width was sized for its whole tier call
+                           : (int) std::max<int64_t>(1, (int64_t) chunk_budget / std::max<int64_t>(1, (int64_t) n_embd * 4 * (top_k + 3)));
     // the prompt ids[0, n) at positions pos0..: last_logits = the last row; all_logits (if given) every row
     std::vector<float> last_logits((size_t) nv);
     // the deferred VRAM seed after a prompt: the prompt's buffers go back, the cache opens into the free space, and the
@@ -1319,6 +1332,17 @@ int ds41_main(int argc, char ** argv) {
             if (PB > 1 && n - c0 >= 2) {
                 // ---- layer-major: up to B tokens of every layer, the experts run once per layer over the whole batch
                 int B = std::min(pb_cap, n - c0);
+                // wide: a batch that is not the last ends on a sub-batch boundary (its last columns would otherwise be
+                // past the enc-skip cut, which rounds down to one, and run layers 21-39 - another sweep of their experts)
+                // and before the replay window (else this batch and the last both run layers 21-39)
+                auto halve = [&](int b) { return wide ? std::max(SB, b / 2 / SB * SB) : std::max(SB, b / 2); };
+                if (wide && B < n - c0) {
+                    B = std::max(SB, B / SB * SB);
+                    if (enc_skip && n - c0 - B < ER && pb_cap >= ER + SB) {
+                        const int b2 = (int) ((n - c0 - ER) / SB * SB);
+                        if (b2 >= SB) B = b2;
+                    }
+                }
                 // The batch must FIT: its state columns (~0.31 MiB a column) and its graph (~0.17 MiB a column,
                 // 8192 -> 1424 MiB) come out of whatever is left after everything else sharing the card (a
                 // desktop's STT server, DSpark's 2.9 GB, the dense half).  A batch that does not fit is retried at
@@ -1330,16 +1354,16 @@ int ds41_main(int argc, char ** argv) {
                         if (dense.set_columns(B)) { if (rdev1) rdev1 = dense.routed_dev(); }
                         else if (B > SB) {
                             std::fprintf(stderr, "ds41_generate: %d state columns did not fit (%s) - retrying at %d\n",
-                                         B, dense.last_error().c_str(), std::max(SB, B / 2));
-                            B = std::max(SB, B / 2);
+                                         B, dense.last_error().c_str(), halve(B));
+                            B = halve(B);
                             continue;
                         } else { ferr = dense.last_error(); return false; }
                     }
                     if (dense.begin_batch(ids + c0, B, pos0 + c0)) break;
                     if (B > SB) {
                         std::fprintf(stderr, "ds41_generate: batch of %d did not fit (%s) - retrying at %d\n",
-                                     B, dense.last_error().c_str(), std::max(SB, B / 2));
-                        B = std::max(SB, B / 2);
+                                     B, dense.last_error().c_str(), halve(B));
+                        B = halve(B);
                         continue;
                     }
                     ferr = dense.last_error();
@@ -1382,7 +1406,11 @@ int ds41_main(int argc, char ** argv) {
                     if (l < 2) vram_log("pre-tier", l);
                     for (int s = d0; s < B; s += piece) {   // the experts for the dense rows (in pieces if the buffers cap)
                         const int pn = std::min(piece, B - s);
-                        const bool ok = rdev ? tier.run_chunk_dev(l, pn, dense.batch_ids() + (size_t) s * top_k,
+                        const bool ok = wide ? tier.run_chunk_xdev(l, pn, dense.batch_ids() + (size_t) s * top_k,
+                                                                   dense.batch_wts() + (size_t) s * top_k,
+                                                                   dense.batch_fn_dev() + (size_t) s * n_embd,
+                                                                   rdev + (size_t) s * n_embd)
+                                      : rdev ? tier.run_chunk_dev(l, pn, dense.batch_ids() + (size_t) s * top_k,
                                                                   dense.batch_wts() + (size_t) s * top_k,
                                                                   dense.batch_fn() + (size_t) s * n_embd,
                                                                   rdev + (size_t) s * n_embd)
@@ -2075,7 +2103,9 @@ int ds41_main(int argc, char ** argv) {
                 // slots) must not widen the batch past it (a 22K prompt at --vram-margin 0.5 took B=11914 and its
                 // 2.28 GiB graph buffer did not fit, 2026-10-18)
                 const double room = (double) frb - std::max(1.0, a.vram_margin_gib) * 1073741824.0 - 4.3 * 1073741824.0;
-                const int fit = (int) std::max<int64_t>(2, (int64_t) (room / (0.95 * 1048576.0)));
+                // ALMOND_WIDE_PROMPT: hap (0.08 MiB), c_x and c_out (0.02 each) leave a column; the MMVQ scratch stays
+                // (this pack's IQ1_M classes run on MMVQ), so 0.83 instead of 0.95 - an estimate, not calibrated
+                const int fit = (int) std::max<int64_t>(2, (int64_t) (room / ((wide ? 0.83 : 0.95) * 1048576.0)));
                 pb_cap = std::min(PB, std::max(SB, fit));
                 // a whole number of dense sub-batches (2026-12-11): a cap of 13581 left enc-skip a 269-column phase B
                 // whose graph buffer (2.35 GiB) did not fit in the second batch of an 18K prompt; 12288 and 10240

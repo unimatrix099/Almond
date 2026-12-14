@@ -888,3 +888,33 @@ kernel selected for it, one-shot, the configuration's flags: dense 15.0 s at 17K
 s at 64K (38.7), prefill 477.1 against 510.5 and 571.8 against 668.6 tok/s. Each query here has its own ~768 keys
 (K [DH, M, 1, n]), so the MMA kernel's 16-column tiles hold one query's 8 heads and half of each tile is idle; not
 kept. A kernel shaped for this attention (one token's 64 heads against its own keys) is not built.
+
+## Wide prompt batches (`ALMOND_WIDE_PROMPT`, 2026-12-14, opt-in, off: no gain here)
+
+Ported from Xolotl's `STRATA_WIDE_PROMPT` (rb9, the engine this one comes from): the FFN's hc state (`hap`) lives in
+the `x_state` columns it replaces, the MoE input stays on the card (`Ds41MoeTier::run_chunk_xdev` reads the dense
+half's `o_fn`; no host copy, no `c_x` / `c_out` / landing pad, the MMVQ buffers only for a call with an MMVQ launch),
+every batch is one tier call per layer, and a batch that is not the last ends on a sub-batch boundary and before the
+enc-skip replay window. Unlike Xolotl, `ALMOND_DENSE_ALIAS` / `ALMOND_FINISH_ALIAS` compute hc_post in place, and with
+`hap` = `x_state` an in-place hc_post would read HC rows it already wrote: in this mode the attention's h and the
+finish go through a copy. On Xolotl's PC (RTX 5090, the prompt bound by the drive's sweeps) a 60K prompt went 48.3 ->
+32.1 s. Here this pack's IQ1_M classes stay on MMVQ, whose scratch (~0.18 MiB a column) stays: a column is ~0.83 MiB
+instead of ~0.95 (an estimate; the serve's width line uses it in this mode).
+
+Quality, Lucebox (one card, 1024-token batches): two runs without it KL 0.00174 from each other (the eval no longer
+repeats bit for bit, as it did on 2026-12-11), with it 0.00157 from the first (ppl 10.336 / 10.346 / 10.336): within
+the spread.
+
+Speed, one-shot, the configuration's flags, the 63,613-token prompt, tok/s (experts s, file reads):
+
+| | round 1 | round 2 |
+| --- | --- | --- |
+| off, `--prompt-batch 8192` | 736.3 (51.3 s, 11,004) | 713.7 (54.2 s, 11,011) |
+| on, 8192 | 743.7 (50.6 s, 11,222) | 751.4 (51.0 s, 11,190) |
+| on, 12288 | 724.4 (52.6 s, 9,005) | 719.7 (53.9 s, 8,962) |
+| on, 16384 | 709.3 (55.0 s, 7,024) | |
+
+Wider batches cut the file reads (11,000 -> 7,000, the wait 10.7 -> 6.7 s) but not the time: the prompt here is bound
+by the expert kernels on card 0 (`native_gu_multi` + `native_down_multi`, ~51 s of the 86 at 64K), with the reads
+already overlapped. At 8192 the mode is +1-4% (no fn round trip through the host), at the edge of the spread. Off; the
+lever for long prompts is those kernels.
