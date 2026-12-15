@@ -86,6 +86,11 @@ kernel. Step 0 lists the row lengths of every model so the menus say "not possib
        mostly in RAM); through the server 27.8 tok/s on a short answer;
      - the template's `--vram-reserve-mib 700` left no room for the prompt buffers ("a chunk of 2048 tokens do not
        fit"): "Prepare for Almond" writes 4000 for float experts.
+     - two cards (2026-12-10): `--peer-device 1` and `"gpu": [0, 1]` (without the second the server shows the engine
+       one card: "CUDA device 1 is not visible"); card 1 holds 3,961 experts (23.2 GiB), 6,410 of 10,240 on the
+       cards; 8K prompt: the same 128 tokens, decode 42.4 -> 68.5 tok/s, prompt 1,319 tok/s. The image encoder runs on
+       the CPU (`"vision": {"gpu": false}`, as `local/qwen-local.json`): on card 0 it asks the engine for cache memory
+       (`VRAM`), which the engine refuses with `--peer-device` ("VRAM: not with --peer-device").
      Open: KL against Q8_0 (not measured), Flash-Next (n_embd 2560: a BF16 activation row is 5,120 bytes, above the
      CPU pool's 4,096-byte buffer, so it is refused at load).
 

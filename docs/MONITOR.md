@@ -41,6 +41,13 @@ Qwen3.8-Flash, Qwen4; the dense ones have no experts), the host -> card counter 
 start: a change takes effect when the model's server starts again. Off, an engine runs as before these features
 (one check of a flag fixed at start).
 
+## Shared memory in the system monitor
+
+A desktop monitor (GNOME's Resources, `amdgpu_top`) shows a card's "shared memory" (GTT): system RAM pinned and
+mapped for the card, not VRAM that overflowed. The engines allocate it themselves for the experts served from RAM and,
+with `--peer-device`, for the buffers both cards read and write, so it shows under each card. On 2026-12-10, Qwen4-35B
+BF16 on two cards: card 1 at 23.5 of 24 GiB VRAM (its 23.2 GiB of experts) and 11.3 GiB shared; normal.
+
 ## PCIe traffic (ALMOND_H2D_COUNTER)
 
 The RX 7900 XTX reports no PCIe traffic: measured on 2026-12-06 with ROCm 10.2.0, `amd-smi metric --pcie` (amd-smi
