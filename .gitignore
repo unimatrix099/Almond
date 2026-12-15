@@ -112,6 +112,8 @@ core.[0-9]*
 
 /local/conv-cache-rco/
 /local/routes-rco/
+/local/routes-1214/
+/local/conv-cache-1214/
 /local/conv-cache-antirez/
 /local/routes-antirez/
 # rocprofv3 traces (~50 MB a run): the per-token summaries are in the docs

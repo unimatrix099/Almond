@@ -4,16 +4,18 @@
 # KL / top-1 agreement against the FP8 1017 teacher's top-256 log-probs when teacher_8x1024.npz is present).  Exact
 # routing; the extra ENV=VAL pairs go to the engine (e.g. ALMOND_DENSE_REQUANT=q6_K).  The chat server must be
 # stopped.  MODEL, RANK and ENGRAM pick the files (defaults: the GSQ-RCO pack, the rank and the FP8 Engram rows of
-# local/ds41-local.json; ENGRAM=models/rco-iq2xxs/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf for the pack's own table).
+# local/ds41-local.json: the 1214 pack, its Engram table in shard 3, the 1214 teacher).
 # KEEP_LOGITS=1 keeps the logits and AGAINST=<run dir> scores this run against another run's logits (see score.py).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 TAG=$1; shift
-MODEL=${MODEL:-models/rco-iq2xxs/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf}
+MODEL=${MODEL:-models/rco-1214-iq2xxs/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf}
 RANK=${RANK:-$(python3 -c 'import json; a = json.load(open("local/ds41-local.json"))["args"]; print(a[a.index("--rank") + 1])')}
-export DS41_META=${DS41_META-local/rco-iq2xxs-meta/meta.gguf}   # the pack's geometry overlay
+export DS41_META=${DS41_META-local/rco-1214-meta/meta.gguf}   # the pack's geometry overlay
 # ENGRAM= (set but empty) runs without the Engram at all - that is how the table form is measured against none
-ENGRAM=${ENGRAM-models/engram-1017/layers14:models/engram-1017/layers1}
+ENGRAM=${ENGRAM-models/rco-1214-iq2xxs/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00007.gguf}
+# the 1214 teacher (Lucebox, the same tokens) unless TEACHER names another
+export TEACHER=${TEACHER-local/eval-lucebox/teacher_8x1024-1214.npz}
 E=local/eval-lucebox; O=$E/$TAG; mkdir -p "$O"
 python3 -c "
 import numpy as np

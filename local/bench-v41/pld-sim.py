@@ -12,7 +12,7 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
 import almond_tokenizer as ST  # noqa: E402
 
-TD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "models", "rco-iq2xxs", "tokenizer")
+TD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "models", "rco-1214-iq2xxs", "tokenizer")
 vocab = json.load(open(os.path.join(TD, "vocab.json")))
 tokens = [None] * (max(vocab.values()) + 1)
 for t, i in vocab.items():
