@@ -93,13 +93,13 @@ CHAT_HELP = """  /help  /quit  /models  /model NAME  /think [LEVEL]  /nothink  /
                      conversation's messages that compaction replaced, searched by words or read by number)
   /revert            put back the files the agent wrote or edited in the last turn (each turn's are kept, the last 20)
   --mcp-config FILE  the tools of the MCP servers in FILE (Claude Desktop's {"mcpServers": {...}}), named
-                     server__tool; each call asks y / n / a like a command (--yes does not ask)
+                     server__tool; each call asks y / n / a like a command (--auto-approve does not ask)
   --agents-md        AGENTS.md / CLAUDE.md / AGENT.md / GEMINI.md from the repository's root to the working directory in
                      the agent's system prompt, each file named on the screen when it is loaded; read_file names one
                      too when the model reads it
   /plan [on|off|TASK]
                      plan mode: the agent only reads (files, listings, the web; a command asks every time, even with
-                     --yes; writes and edits are refused) and ends with a plan; you approve it (y), keep planning (n,
+                     --auto-approve; writes and edits are refused) and ends with a plan; you approve it (y), keep planning (n,
                      then your notes) or leave plan mode (o).  /plan TASK turns it on and sends TASK.  The tools and the
                      system prompt stay the same, so the engine's conversation cache is kept
   /goal [CONDITION|clear]
@@ -117,7 +117,7 @@ CHAT_HELP = """  /help  /quit  /models  /model NAME  /think [LEVEL]  /nothink  /
                      (a / command too); a line left unfinished comes back on the prompt
   /free [COMMAND]    unload the model (its GPUs and RAM free), run COMMAND in the working directory on this terminal
                      (alone: until Enter, for work in another terminal), load the same model again; through the
-                     router only.  The agent does the same with run_command's free_gpu, which asks even with --yes
+                     router only.  The agent does the same with run_command's free_gpu, which asks even with --auto-approve
   /schedule [10m|in 1h30m|at 14:30|every 2h] PROMPT
                      a prompt sent as a new turn later (DUR: 90s, 10m, 1h30m, 2d; a bare number is minutes; at:
                      today, or tomorrow if past; the agent has the same with its schedule tool); it waits for the prompt, never cuts into an answer, and what you
@@ -862,6 +862,8 @@ COMMANDS = [    # (name, arguments, what it does): /help's order, Tab's suggesti
     ("say", "[TEXT]", "the last answer (or TEXT) spoken aloud (Piper)"),
     ("audio", "[lang=it] FILE", "an audio file transcribed (whisper.cpp), the text sent with your next message"),
     ("image", "[FILE]", "an image sent with your next message (no FILE: the clipboard's)"), ("agent", "[on|off]", "the agent's tools"),
+    ("long", "[on|off]", "long-task mode: up to 1000 agent steps per turn instead of 50"),
+    ("auto-approve", "[on|off]", "as --auto-approve (alias /yes): writes, edits and commands without asking (paths outside and plan mode still ask)"),
     ("goal", "[CONDITION|clear]", "work until CONDITION holds"),
     ("plan", "[on|off|TASK]", "plan mode: read only, then a plan to approve"),
     ("tools", "[all|none|NAMES]", "the agent's optional tools (grep, glob, edit_files, git, symbols, ...)"),
@@ -1342,6 +1344,7 @@ def live_text(live: dict, model: str, phase: str, secs: float, width: int) -> st
 
 SPEED_WINDOW = 3.0                              # seconds: the status bar's generation speed is over these
 AGENT_STEPS = 50
+LONG_STEPS = 1000                               # --long-task / /long: the steps of one turn (Ctrl+C still stops)
 # --agent's system prompt (when no --system is given), in the way of the coding agents' own (Claude Code, opencode,
 # Codex): who it is, where, how to use the tools, and the mistakes the models made here (numbers converted by hand:
 # 185G written as 1.8 TB; commands polled in a loop; errors hidden by 2>/dev/null)
@@ -2204,7 +2207,7 @@ class Agent:
     """The tools the model may call, and the asking: reads and listings inside the working directory go ahead;
     a write, an edit or a command inside it asks y (yes) / n (no) / a (always, for that tool, until the end of the
     session); a path outside the working directory asks y / n / a, and "a" allows only that one path, this session
-    (never the whole tool: it would open the whole disk); --yes asks only for a path outside, which always asks."""
+    (never the whole tool: it would open the whole disk); --auto-approve asks only for a path outside, which always asks."""
 
     def __init__(self, yes: bool = False, web: bool = False, extra=()):
         self.root, self.yes, self.always, self.allowed_paths, self.web = Path.cwd().resolve(), yes, set(), set(), web
@@ -2247,7 +2250,7 @@ class Agent:
         outside = path is not None and not self.inside(path)
         if outside and path in self.allowed_paths:
             return True
-        # plan mode: run_command asks even with --yes or an "always" given outside it; an "a" answered in plan mode
+        # plan mode: run_command asks even with --auto-approve or an "always" given outside it; an "a" answered in plan mode
         # is kept apart ("plan:run_command") and then holds for the rest of the session's plan mode
         key = "plan:run_command" if self.plan and name == "run_command" else name
         if not outside and (key in self.always or (key == name and self.yes)):
@@ -2274,7 +2277,7 @@ class Agent:
                 return True
 
     def ask_free(self) -> bool:
-        """free_gpu asks even with --yes ("a": no more for this session): unloading costs a reload."""
+        """free_gpu asks even with --auto-approve ("a": no more for this session): unloading costs a reload."""
         if "free_gpu" in self.always:
             return True
         while True:
@@ -2694,7 +2697,7 @@ class Agent:
         LAST_CMD[0] = command
         background, free_gpu = flag(background), flag(free_gpu)    # the model writes "True" too
         if TTY and (len(command) > term_width() - 18 or "\n" in command):    # cut on the tool's line: here
-            # whole when the user is asked to allow it; already allowed (--yes, "a"), its first lines only
+            # whole when the user is asked to allow it; already allowed (--auto-approve, "a"), its first lines only
             key = "plan:run_command" if self.plan else "run_command"
             shown, cut = command, ""
             if not CMD_FULL[0] and (key in self.always or (key == "run_command" and self.yes)):
@@ -2869,6 +2872,7 @@ class Chat:
         self.name = None                        # the conversation's name in local/chats/ once saved
         self.prefill = ""                       # /edit: the text the next prompt starts with
         self.plan = False                       # /plan: the agent reads only, then a plan to approve
+        self.long = getattr(a, "long_task", False)   # --long-task / /long: LONG_STEPS per turn
         self.goal = None                        # /goal: the condition the model works toward
 
     def new_agent(self, web=None):
@@ -3126,7 +3130,8 @@ class Chat:
         if self.messages and self.should_compact(self.est_tokens([{"role": "user", "content": content}])):
             self.compact("the conversation fills the context, before a new user turn")
         self.messages.append({"role": "user", "content": content, "time": time.strftime("%Y-%m-%d %H:%M")})
-        for step in range(AGENT_STEPS if self.agent else 1):
+        steps = (LONG_STEPS if self.long else AGENT_STEPS) if self.agent else 1
+        for step in range(steps):
             calls = self.reply(out)
             if calls is None:
                 if step == 0:
@@ -3160,7 +3165,7 @@ class Chat:
                 self.messages.append({"role": "user", "content": [
                     {"type": "text", "text": "[Almond, not the user] The picture(s) view_image read: "
                      + ", ".join(p for p, _ in pics)}] + [{"type": "image_url", "image_url": {"url": u}} for _, u in pics]})
-        say(f"{DIM}[the agent stopped after {AGENT_STEPS} steps]{RESET}")
+        say(f"{DIM}[the agent stopped after {steps} steps" + ("" if self.long else "; /long for more") + f"]{RESET}")
         return True
 
     def reply(self, out):
@@ -3985,6 +3990,14 @@ class Chat:
                 self.goal = arg
                 say(f"{DIM}goal: {arg}{RESET}")
                 self.ask(f"Work toward the goal: {arg}")
+        elif cmd in ("auto-approve", "yes"):
+            self.yes = arg != "off" if arg in ("on", "off") else not self.yes
+            if self.agent:
+                self.agent.yes = self.yes
+            say(f"{DIM}auto-approve {'on: writes, edits and commands go ahead (a path outside the directory, plan mode and free_gpu still ask)' if self.yes else 'off: each write, edit and command asks'}{RESET}")
+        elif cmd == "long":
+            self.long = arg != "off" if arg in ("on", "off") else not self.long
+            say(f"{DIM}long-task mode {'on: up to ' + str(LONG_STEPS) if self.long else 'off: up to ' + str(AGENT_STEPS)} agent steps per turn{RESET}")
         elif cmd == "plan":
             if not self.agent:
                 say(f"{RED}plan mode needs the agent (/agent on){RESET}")
@@ -4256,7 +4269,7 @@ class Chat:
             else:
                 cmd = head.split()[0][1:]
                 opts = {"model": lambda: [m["id"] for m in self.models],
-                        "think": self.values, "agent": lambda: ["on", "off"], "plan": lambda: ["on", "off"], "goal": lambda: ["clear"],
+                        "think": self.values, "agent": lambda: ["on", "off"], "plan": lambda: ["on", "off"], "long": lambda: ["on", "off"], "auto-approve": lambda: ["on", "off"], "yes": lambda: ["on", "off"], "goal": lambda: ["clear"],
                         "set": lambda: ["temp", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty",
                                         "seed", "max_tokens"],
                         "load": lambda: [f.stem for f, _ in self.saved()],
@@ -5092,7 +5105,7 @@ def main() -> int:
                     help="the model may read and edit files and run commands in the working directory (it asks first)")
     g3.add_argument("--no-web", action="store_true",
                     help="with --agent: without the web_search and web_fetch tools (SearXNG with ALMOND_SEARXNG_URL, the "
-                         "Brave API with BRAVE_API_KEY, else DuckDuckGo; each asks before it runs unless --yes or 'a')")
+                         "Brave API with BRAVE_API_KEY, else DuckDuckGo; each asks before it runs unless --auto-approve or 'a')")
     g3.add_argument("--tools", metavar="NAMES", default=os.environ.get("ALMOND_TOOLS"),
                     help="with --agent: the optional tools, comma-separated, or all: " + ", ".join(AX.EXTRA_NAMES)
                          + " (default: none; env ALMOND_TOOLS)")
@@ -5102,7 +5115,10 @@ def main() -> int:
     g3.add_argument("--agents-md", action="store_true", default=os.environ.get("ALMOND_AGENTS_MD") == "1",
                     help="with --agent: AGENTS.md (or CLAUDE.md, AGENT.md, GEMINI.md) from the repository's root to the "
                          "working directory in the system prompt, each one named on the screen (env ALMOND_AGENTS_MD=1)")
-    g3.add_argument("--yes", action="store_true", help="with --agent: do not ask before a write, an edit or a command (a path outside the directory still asks)")
+    g3.add_argument("--long-task", action="store_true", default=os.environ.get("ALMOND_LONG_TASK") == "1",
+                    help=f"with --agent: up to {LONG_STEPS} steps per turn instead of {AGENT_STEPS} (/long switches it; "
+                         "env ALMOND_LONG_TASK=1)")
+    g3.add_argument("--auto-approve", "--yes", dest="yes", action="store_true", help="with --agent (--yes: the old name): do not ask before a write, an edit or a command (a path outside the directory still asks)")
     g0.add_argument("-c", "--resume", nargs="?", const="", default=None, metavar="NAME",
                     help="resume the last saved conversation, or NAME (from --chats or /sessions), with its own model; "
                          "with -m: that model's last, or NAME going on with that model")

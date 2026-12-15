@@ -10,13 +10,15 @@ Setup: a bot from @BotFather (its token), then local/telegram.json (kept out of 
 With "allowed_users" empty the bot answers anyone with their Telegram id and nothing else, so you can read yours and
 add it; with ids in it, everyone else is ignored (logged only).  Optional keys: "model" (the one to start with, as
 -m), "agent" (true: the agent's tools on from the start), "cwd" (the agent's directory, default the home), "web"
-(true: web_search / web_fetch for the agent), "index_sent_files" (true: every file sent to
+(true: web_search / web_fetch for the agent), "auto_approve" (true: as --auto-approve, no buttons before a write, an
+edit or a command; the old key "yes" still works), "index_sent_files" (true: every file sent to
 the bot goes into the document search, local/doc-index.sqlite), "index_dirs" (folders kept in it, read again every
 "index_every_min" minutes, 30, only the files that changed; either key lets the model search the documents, also with
 the agent off), "tools" (the CLI's optional tools for the agent, as --tools: "all" or
 "grep,glob,search_docs"; search_docs searches what /index indexed in the chat), "voice_replies" (true: a voice message is answered with a voice
 note too, spoken by Piper (local/fetch.sh tts) or by Voxtral on the card when chosen (local/fetch.sh voxtral)), "mcp_config" (a file of MCP servers, Claude Desktop's format: their
-tools for the agent, each call asking with buttons), "url" (the router, default http://127.0.0.1:8150), "api_key".
+tools for the agent, each call asking with buttons), "long_task" (true: up to
+the CLI's LONG_STEPS (1000) agent steps per message instead of 50; /stop still stops), "url" (the router, default http://127.0.0.1:8150), "api_key".
 
 Nothing is exposed: the bot asks Telegram for updates (long polling) and talks to the router on 127.0.0.1.
 
@@ -490,7 +492,7 @@ class Chat:
 
     def set_agent(self, on: bool, cwd: str | None = None):
         if on:
-            self.agent = TgAgent(self, yes=bool(self.conf.get("yes")), web=bool(self.conf.get("web")),
+            self.agent = TgAgent(self, yes=bool(self.conf.get("auto_approve", self.conf.get("yes"))), web=bool(self.conf.get("web")),
                                  extra=A.tools_arg(self.conf.get("tools"))
                                  | ({"search_docs"} if docs_on(self.conf) else set()))
             self.agent.root = Path(cwd).resolve() if cwd and Path(cwd).is_dir() else self.cwd()
@@ -686,7 +688,7 @@ class Chat:
         self.messages.append({"role": "user", "content": content})
         # no agent: a bare one only for schedule / schedule_stop, and search_docs when the documents are on
         tools = self.agent or TgAgent(self, extra={"search_docs"} if docs_on(self.conf) else ())
-        for _ in range(A.AGENT_STEPS):
+        for _ in range(A.LONG_STEPS if self.conf.get("long_task") else A.AGENT_STEPS):
             calls = self.reply()
             if calls is None:                   # (a user message with no answer goes; tool results stay)
                 if self.messages and self.messages[-1].get("role") == "user":
@@ -1077,7 +1079,7 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-m", "--model", help="the model to start with (over local/telegram.json's \"model\")")
     ap.add_argument("--agent", action="store_true", help="the agent's tools on from the start")
-    ap.add_argument("--yes", action="store_true",
+    ap.add_argument("--auto-approve", "--yes", dest="yes", action="store_true",
                     help="with --agent: no buttons before a write, an edit or a command (a path outside cwd still asks)")
     ap.add_argument("--cwd", help="the agent's directory (default: \"cwd\" in the file, else the home)")
     ap.add_argument("--web", action="store_true", help="web_search / web_fetch for the agent")
@@ -1090,9 +1092,9 @@ def main() -> int:
     for k, v in (("model", a.model), ("cwd", a.cwd)):
         if v:
             conf[k] = v
-    for k in ("agent", "yes", "web"):
+    for k, key in (("agent", "agent"), ("yes", "auto_approve"), ("web", "web")):
         if getattr(a, k):
-            conf[k] = True
+            conf[key] = True
     try:
         A.tools_arg(conf.get("tools"))          # a wrong name stops the start, not the first /agent on
     except ValueError as e:
