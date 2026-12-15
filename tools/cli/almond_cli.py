@@ -2937,7 +2937,7 @@ class Chat:
     def find(self, name: str):
         n = name.lower()
         # the launcher's model names; "qwen" would otherwise also match the two Qwen3.8-27B entries
-        alias = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b", "ds41-antirez": "deepseek-v4.1-flash-1017-antirez-q2",
+        alias = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b",
                  "qwen27-q8": "qwen3.8-27b-q8", "qwen27-dspine": "qwen3.8-27b-dspine", "qwen27-q8-dspine": "qwen3.8-27b-q8-dspine", "hy4": "hy4-flash", "hy4-256k": "hy4-flash-256k", "inkling": "inkling-2-mini", "inkling-dspark": "inkling-2-mini-dspark"}.get(n, n)
         for want in (n, alias):
             for m in self.models:
@@ -4634,7 +4634,7 @@ def sessions_text() -> str:
 # the model ids before a single quantization stopped being named in them (2026-12-15): saved chats still carry them
 LEGACY_IDS = {"qwen3.8-flash-next-q4", "qwen3.8-flash-next-q4-1m", "qwen4-35b-a3b-q8"}
 
-CHAT_ALIASES = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b", "ds41-antirez": "deepseek-v4.1-flash-1017-antirez-q2",
+CHAT_ALIASES = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b",
                 "qwen27-q8": "qwen3.8-27b-q8", "qwen27-dspine": "qwen3.8-27b-dspine", "qwen27-q8-dspine": "qwen3.8-27b-q8-dspine", "hy4": "hy4-flash", "hy4-256k": "hy4-flash-256k", "inkling": "inkling-2-mini", "inkling-dspark": "inkling-2-mini-dspark"}
 
 
