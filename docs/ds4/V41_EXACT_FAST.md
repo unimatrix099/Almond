@@ -959,3 +959,33 @@ Note (2026-12-14): until this morning the cards ran with a -150 mV undervolt, a 
 1300 MHz; Lucebox then differed run to run (KL 0.0004-0.0017). At factory voltage and clocks it repeats bit for bit
 again. The `ALMOND_WIDE_PROMPT` section's measurements and the IQ1_M Lucebox run with KL 0.0168 were taken before
 the reset; the IQ1_M Lucebox result was repeated at factory settings (the numbers above).
+
+## DeepSeek-V4.1-Flash-1214 (2026-12-15, `local/ds41-1214-local.json`)
+
+DeepSeek's update of 2026-12-14: the same `config.json` (same hash) and tokenizer, new weights and a chat template whose
+tool results may carry image blocks. No ISTA-DASLab pack yet; AtomicChat's GSQ-RCO IQ2_XXS
+(`AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`, 249 GB with the IQ4_NL Engram table in shard 3,
+`models/rco-1214-iq2xxs`) uses the October RCO layouts with a 1214 importance matrix: the same tensor types as the 1017
+pack, layer by layer (`test_ds41_geometry`'s tier map identical). It is in llama.cpp's upstream layout, which the engine
+now reads (ported from Xolotl 51a4b712e): `tools/v41/ds41_pack_meta.py` takes the Engram arrays from the `ple.*`
+metadata (`local/rco-1214-meta/meta.gguf`, identical to the 1017 overlay but for its name), `engram_gate` stands for
+q_norm * k_norm, and `Ds41Engram` reads the stacked `per_layer_token_embd` table (`--engram` = shard 3).
+
+Quality, Lucebox (one card), against Lucebox's 1214 teacher on the same tokens (`TEACHER=local/eval-lucebox/
+teacher_8x1024-1214.npz`, the teacher's ppl 8.73): ppl 10.612, KL top-256 0.289, top-1 agreement 77.1%. The 1017 pack
+against its own teacher: 10.34-10.37 against 8.56, the same loss.
+
+Speed through the server, the 1017 configuration's flags, cards at factory settings, 300 tokens at temperature 0, two
+rounds alternated (tok/s):
+
+| | short, decode | 18K prefill / decode | 64K prefill / decode |
+| --- | ---: | ---: | ---: |
+| 1017 pack | 21.3 / 21.0 | 543.9 / 571.3, 19.5 / 19.8 | 748.7 / 745.7, 20.8 / 19.6 |
+| 1214 pack, the 1017 rank | 20.5 / 20.0 | 600.6 / 610.1, 20.3 / 20.9 | 774.8 / 794.3, 20.5 / 21.4 |
+| 1214 pack, the 1017 rank (again) | 17.1 / 19.3 | 603.2 / 599.8, 21.1 / 21.0 | 788.3 / 780.7, 19.8 / 21.3 |
+| 1214 pack, `local/rank-1214.bin` | 20.1 / 18.7 | 663.2 / 633.9, 20.2 / 21.2 | 755.5 / 809.2, 20.9 / 21.1 |
+
+`local/rank-1214.bin`: the calibration corpus run through the 1214 pack (`local/calib/stats-merged-1214`) plus the
+12.5 M selections the server routed in these runs (`local/routes-1214`), ranked per byte with the 1017 pack's format
+map. 18K prefill +7%, 64K the same, decode the same: the 1214 configuration takes it. (The short answers' decode
+spread follows their length: 104-148 tokens.)
