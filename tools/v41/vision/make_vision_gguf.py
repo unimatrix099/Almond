@@ -21,6 +21,10 @@ import urllib.request
 
 REPO = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 REVISION = "1bae0e1088993b9b82de08f59de5be5a34e42170"   # the 1017 checkpoint's revision
+# --checkpoint 1214 (2026-12-15): DeepSeek-V4.1-Flash-1214, the same vision tower layout (263 ViT + aligner tensors, the
+# three delimiters) spread over shards 1-34, located through model.safetensors.index.json
+CHECKPOINTS = {"1017": ("deepseek-ai/DeepSeek-V4.1-Flash-1017", "1bae0e1088993b9b82de08f59de5be5a34e42170"),
+               "1214": ("deepseek-ai/DeepSeek-V4.1-Flash-1214", "1589ebaad349c28fa53ee02584ff0b48c1728522")}
 SHARD1 = "model-00001-of-00048.safetensors"
 SHARD2 = "model-00002-of-00048.safetensors"
 SHARD1_SHA256 = "13bd121075f0b68cb7e8e8021a1011d42a81a83f557a2602fd9c07d52fddb0ec"   # HF LFS id at REVISION
@@ -123,15 +127,53 @@ def main():
     ap.add_argument("--out", default=os.path.join(root, "models", "vision-1017", "DeepSeek-V4.1-Flash-1017-Vision.gguf"))
     ap.add_argument("--shard1", help=f"{SHARD1} already on disk (checked against its sha256)")
     ap.add_argument("--no-sha", action="store_true", help="skip the sha256 of a local --shard1")
+    ap.add_argument("--checkpoint", default="1017", choices=sorted(CHECKPOINTS))
     a = ap.parse_args()
+    global REPO, REVISION
+    REPO, REVISION = CHECKPOINTS[a.checkpoint]
+    variant = "v4.1-flash-" + a.checkpoint
+    for i, (k, ty, v) in enumerate(KV):   # the names and source the header carries follow the checkpoint
+        if k == "general.name": KV[i] = (k, ty, f"DeepSeek V4.1 Flash {a.checkpoint} Vision Encoder")
+        elif k == "general.source.url": KV[i] = (k, ty, f"https://huggingface.co/{REPO}")
+        elif k == "general.source.revision": KV[i] = (k, ty, REVISION)
+        elif k == "deepseek4-vision.checkpoint_variant": KV[i] = (k, ty, variant)
 
-    if a.shard1 and not a.no_sha:
+    if a.checkpoint != "1017":
+        tensors = by_index(DELIMITERS)
+    elif a.shard1 and not a.no_sha:
         h = hashlib.sha256()
         with open(a.shard1, "rb") as f:
             for blk in iter(lambda: f.read(64 << 20), b""):
                 h.update(blk)
         if h.hexdigest() != SHARD1_SHA256:
             sys.exit(f"{a.shard1}: sha256 {h.hexdigest()} is not {REPO}@{REVISION[:8]}'s {SHARD1} ({SHARD1_SHA256})")
+    if a.checkpoint == "1017":
+        tensors = from_1017(a)
+    finish(a, tensors)
+
+
+def by_index(delims):
+    """The vision tensors wherever the checkpoint's index puts them (one Source per shard holding any)."""
+    req = urllib.request.Request(url("model.safetensors.index.json"), headers=token_headers())
+    with urllib.request.urlopen(req, timeout=120) as r:
+        wm = json.load(r)["weight_map"]
+    names = sorted(k for k in wm if k.startswith(("vision.", "aligner."))) + list(delims)
+    src = {}
+    tensors = []
+    for name in names:
+        sh = wm[name]
+        if sh not in src:
+            src[sh] = Source(sh)
+        v = src[sh].header[name]
+        if v["dtype"] != "BF16":
+            sys.exit(f"{sh}: {name} is {v['dtype']}, expected BF16")
+        tensors.append((name, v["shape"], src[sh], *v["data_offsets"]))
+    if len(tensors) != 266:
+        sys.exit(f"expected 266 vision tensors, found {len(tensors)}")
+    return tensors
+
+
+def from_1017(a):
     s1 = Source(SHARD1, a.shard1)
     s2 = Source(SHARD2)
 
@@ -148,7 +190,10 @@ def main():
         tensors.append((name, v["shape"], s2, *v["data_offsets"]))
     if len(tensors) != 266:
         sys.exit(f"expected 266 vision tensors, found {len(tensors)}")
+    return tensors
 
+
+def finish(a, tensors):
     # header: KV, tensor infos (ggml order: shape reversed), offsets aligned to ALIGN
     hdr = bytearray(b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(KV)))
     for k, ty, v in KV:
@@ -172,7 +217,7 @@ def main():
         f.write(hdr)
         data0 = f.tell()
         # shard 1's tensors are contiguous in its data region: read them in big ranges, in file order
-        for (name, shape, src, a0, a1), o in sorted(zip(tensors, offsets), key=lambda t: (t[0][2] is s2, t[0][3])):
+        for (name, shape, src, a0, a1), o in sorted(zip(tensors, offsets), key=lambda t: (t[0][2].name, t[0][3])):
             f.seek(data0 + o)
             for blk in src.stream(a0, a1):
                 f.write(blk)

@@ -13,9 +13,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-MODEL="${MODEL:-$PWD/models/rco-iq2xxs/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf}"
-export DS41_META="${DS41_META-local/rco-iq2xxs-meta/meta.gguf}"
-RANK="${RANK:-$PWD/local/rank.bin}"
+MODEL="${MODEL:-$PWD/models/rco-1214-iq2xxs/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf}"
+export DS41_META="${DS41_META-local/rco-1214-meta/meta.gguf}"
+RANK="${RANK:-$PWD/local/rank-1214.bin}"
 EXE="${EXE:-$PWD/build-hip-pre/ds41_generate}"
 ARENA="${ARENA_GIB:-60}"
 THREADS="${THREADS:-$(nproc)}"
@@ -33,7 +33,7 @@ if [ "$EXPERTS" = cpu ]; then
 fi
 
 [ -x "$EXE" ] || { echo "run-one-shot: $EXE missing - build it: make -C build-hip-pre -j$(nproc) ds41_generate" >&2; exit 1; }
-[ -f "$MODEL" ] || { echo "run-one-shot: $MODEL missing - run local/fetch-model.sh" >&2; exit 1; }
+[ -f "$MODEL" ] || { echo "run-one-shot: $MODEL missing - run local/fetch.sh deepseek" >&2; exit 1; }
 
 exec "$EXE" -m "$MODEL" \
     --backend cuda --experts "$EXPERTS" \

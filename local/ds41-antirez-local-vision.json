@@ -85,7 +85,7 @@
     "ALMOND_KV_GATHER_PF": "1"
   },
   "cwd": ".",
-  "tokenizer": "models/rco-iq2xxs/tokenizer",
+  "tokenizer": "models/rco-1214-iq2xxs/tokenizer",
   "model_name": "deepseek-v4.1-flash-1017-antirez-q2",
   "log": "local/serve-engine-antirez.log",
   "port": 8150,

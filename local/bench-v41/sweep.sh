@@ -6,12 +6,12 @@
 set -u
 cd "$(dirname "$0")/../.."
 OUT=$1 PROMPT=$2 N=$3 TAG=$4 ENVS=$5; shift 5
-MODEL="${MODEL:-models/rco-iq2xxs/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf}"
+MODEL="${MODEL:-models/rco-1214-iq2xxs/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf}"
 # the GSQ-RCO pack has no deepseek41.* keys of its own: the geometry overlay (tools/v41/ds41_pack_meta.py)
 # travels with it.
-export DS41_META="${DS41_META-local/rco-iq2xxs-meta/meta.gguf}"
-RANK="${RANK:-local/rank.bin}"
-ENGRAM="${ENGRAM:-models/engram-1017/layers14:models/engram-1017/layers1}"
+export DS41_META="${DS41_META-local/rco-1214-meta/meta.gguf}"
+RANK="${RANK:-local/rank-1214.bin}"
+ENGRAM="${ENGRAM:-models/rco-1214-iq2xxs/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00007.gguf}"
 ARENA="${ARENA:-90}"
 PY="$PWD/.venv/bin/python"
 mkdir -p "$OUT" ~/.quetza-data/conductor

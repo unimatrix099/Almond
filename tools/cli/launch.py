@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """launch - starts one model's server or the router: what `./almond serve` does.
 
-  ./almond serve                 DeepSeek-V4.1-Flash-1017 on cards 0 and 1 (card 1 as the expert tier), images on when
+  ./almond serve                 DeepSeek-V4.1-Flash-1214 on cards 0 and 1 (card 1 as the expert tier), images on when
                                  the encoder is there
   ./almond serve --gpu 1         one card (0 or 1); --gpu 0,1 two cards, as the default
   ./almond serve --router        every model in local/router.json behind one address (tools/router/almond_router.py):
@@ -29,7 +29,7 @@
                                  (ALMOND_CTX the same; the router's models inherit it)
 
 --gpu picks DeepSeek's configuration: local/ds41-local-vision.json for two cards, local/ds41-local-1gpu-vision.json for
-one; without the vision encoder in models/vision-1017 (or the image routing bias local/rco-iq2xxs-meta/vl-bias.gguf)
+one; without the vision encoder in models/vision-1214 (the 1214 pack carries the image routing bias itself)
 the text-only ones (local/ds41-local.json, local/ds41-local-1gpu.json).  The encoder is loaded on card 0 only for a
 request with images and freed after it.  --config FILE uses that file instead.  Other arguments go to the server, for
 example:  ./almond serve --port 8151.  ./almond stop stops this folder's servers.  The settings and the measured
@@ -218,10 +218,10 @@ def pick_config(o: dict) -> str:
     if cards not in (1, 2):
         fail(f"one or two cards (--gpu 0, --gpu 1, --gpu 0,1), not '{o['gpu']}'")
     base = "ds41-local-1gpu" if cards == 1 else "ds41-local"
-    # the vision configurations need the tower and the image routing bias (the pack has none: DS41_VL_BIAS adds
-    # local/rco-iq2xxs-meta/vl-bias.gguf, the checkpoint's bias_vl)
-    if whole(ROOT / "models/vision-1017/DeepSeek-V4.1-Flash-1017-Vision.gguf") and \
-            whole(ROOT / "local/rco-iq2xxs-meta/vl-bias.gguf") and whole(ROOT / f"local/{base}-vision.json"):
+    # the vision configurations need the 1214 tower (local/fetch.sh deepseek-vision); the 1214 pack carries the image
+    # routing bias (exp_probs_b_vl) itself
+    if whole(ROOT / "models/vision-1214/DeepSeek-V4.1-Flash-1214-Vision.gguf") and \
+            whole(ROOT / f"local/{base}-vision.json"):
         return str(ROOT / f"local/{base}-vision.json")
     say(f"no vision encoder + vision configuration for {base}: text only")
     return str(ROOT / f"local/{base}.json")

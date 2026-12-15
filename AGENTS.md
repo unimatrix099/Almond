@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Almond is a multi-model engine for AMD RX 7900 XTX cards (ROCm/HIP), for MoE and dense models: the MoE models
-DeepSeek-V4.1-Flash-1017 (the published GSQ-RCO IQ2_XXS pack), GLM-5.3-Flash (GSQ-RCO 3.5bit) and Qwen3.8-Flash-Next
+DeepSeek-V4.1-Flash-1214 (AtomicChat's GSQ-RCO IQ2_XXS pack), GLM-5.3-Flash (GSQ-RCO 3.5bit) and Qwen3.8-Flash-Next
 (Unsloth UD-Q4_K_XL), their experts across card 0, a second 24 GB card, pinned RAM and NVMe, and the dense Qwen3.8-27B
 (GSQ-RCO IQ3_S) on one card. One C++/HIP executable, `build-hip-fused/almond-engine` (DeepSeek's path in `src/ds41`,
 GLM's in `src/glm` when its arguments name `--glm-pack`, Qwen's in `src/qwen` when they name `--qwen`, the dense
@@ -23,12 +23,12 @@ the terminal chat and agent (`./almond`, `tools/cli/almond_cli.py`); configurati
   `./almond telegram` the same chat on a Telegram bot (`tools/telegram/almond_telegram.py`, long polling, token and
   allowed user ids in `local/telegram.json`, which git ignores).
 - DeepSeek: `local/ds41-local.json` on cards 0 and 1 (`--gpu 0` / `--gpu 1`: `local/ds41-local-1gpu.json`); with the
-  image encoder in `models/vision-1017`, the `-vision` configurations (the pack lacks the image routing bias, which
-  `DS41_VL_BIAS` adds from `local/rco-iq2xxs-meta/vl-bias.gguf`). The pack (`models/rco-iq2xxs`, four shards, 138.2
-  GB) is read through the geometry overlay `local/rco-iq2xxs-meta/meta.gguf` (`DS41_META`, built by
-  `tools/v41/ds41_pack_meta.py`). Engram rows: the checkpoint's FP8 rows (`models/engram-1017`, 203 GB,
-  `local/fetch-model.sh`) or the pack's iq4_nl table (110.6 GB, `local/fetch-rco-1017.sh`), which the engine falls
-  back to; both measured (docs/ds4/V41_EXACT_FAST.md).
+  image encoder in `models/vision-1214` (`local/fetch.sh deepseek-vision`), the `-vision` configurations (the pack
+  carries the image routing bias). Since 2026-12-15 the 1214 checkpoint: the pack (`models/rco-1214-iq2xxs`, seven
+  shards, 249 GB, `local/fetch-rco-1214.sh`) is in llama.cpp's upstream layout, read through the geometry overlay
+  `local/rco-1214-meta/meta.gguf` (`DS41_META`, `tools/v41/ds41_pack_meta.py`); the Engram rows are the pack's own
+  iq4_nl table in shard 3; expert rank `local/rank-1214.bin`; measured in docs/ds4/V41_EXACT_FAST.md
+  ("DeepSeek-V4.1-Flash-1214"). The 1017 pack's numbers stay in that file.
 - GLM: `local/glm-local.json` (`local/glm-local-vision.json` with its encoder in `models/glm53-vision`).
 - The quantization of a model is chosen in `local/fetch.sh` (separate items, each with its configuration and router
   entry); the router leaves out an entry whose files are not downloaded.

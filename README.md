@@ -1,6 +1,6 @@
 <h1 align="center">Almond - MoE and dense models on RX 7900 XTX</h1>
 
-<p align="center"><b>DeepSeek-V4.1-Flash-1017, GLM-5.3-Flash, Qwen3.8-Flash-Next, Qwen4-35B-A3B, Hy4-flash and Inkling 2 Mini on one or two RX 7900 XTX, their experts across VRAM, pinned RAM and NVMe; the dense Qwen3.8-27B on one card</b><br>
+<p align="center"><b>DeepSeek-V4.1-Flash-1214, GLM-5.3-Flash, Qwen3.8-Flash-Next, Qwen4-35B-A3B, Hy4-flash and Inkling 2 Mini on one or two RX 7900 XTX, their experts across VRAM, pinned RAM and NVMe; the dense Qwen3.8-27B on one card</b><br>
 Linux - ROCm/HIP - MIT</p>
 
 A C++/HIP inference engine for large MoE models and dense ones, an OpenAI- and Anthropic-compatible server, a router
@@ -8,8 +8,9 @@ that serves every model at one address, and a terminal chat with an agent mode (
 `build-hip-fused/almond-engine`, runs DeepSeek, GLM, the Qwen models and Hy4; Inkling runs on Almond's own
 engine `build-inkling/almond-inkling-native`.
 
-- **DeepSeek-V4.1-Flash-1017** as the [ISTA-DASLab GSQ-RCO pack](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF)
-  (IQ2_XXS/IQ2_XS/IQ1_M experts, four shards, 138.2 GB), read through the geometry overlay `DS41_META` (`src/ds41`).
+- **DeepSeek-V4.1-Flash-1214** as [AtomicChat's GSQ-RCO pack](https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF)
+  (IQ2_XXS/IQ2_XS/IQ1_M experts, the RCO layouts of ISTA-DASLab's 1017 pack with a 1214 importance matrix, seven
+  shards, 249 GB with the IQ4_NL Engram table), read through the geometry overlay `DS41_META` (`src/ds41`).
   Every expert the model routes to is computed (no route bias), wherever it is: card 0's VRAM, the second card, an
   80 GiB pinned RAM arena, or the NVMe.
 - **GLM-5.3-Flash** as the GSQ-RCO 3.5bit pack (137 GB) with its MTP draft block (`src/glm`).
@@ -101,16 +102,12 @@ local/fetch.sh                                                        # the mode
   own configuration and name in the router (`./almond -m qwen27-q8`). The list starts with
   this machine's cards, RAM and free disk, marks what does not fit (`[needs 2 cards of 24 GB]`) and ends with a
   suggestion for the machine.
-- `local/fetch-rco-1017.sh` downloads the four shards and the pack's Engram IQ4_NL GGUF with `aria2c` (4 connections,
-  `CONN`), checks each sha256, and writes the geometry overlay `local/rco-iq2xxs-meta/meta.gguf` with
-  `tools/v41/ds41_pack_meta.py` (its reference geometry is `local/rco-iq2xxs-meta/geometry-keys.json`, 8 KB, in the
-  repo) plus the rank byte map.
-- The Engram tables come in two forms and the engine reads either. `local/fetch-rco-1017.sh` brings the pack's own
-  (iq4_nl, 144 bytes a row, 111 GB), and that is all a new machine needs. The checkpoint's FP8 rows (264 bytes a row,
-  203 GB in `models/engram-1017`) measured the same on Lucebox (ppl 10.37 against 10.33, KL 0.026);
-  `local/fetch-model.sh` extracts them (it downloads a 366 GB source pack, which can be deleted afterwards). The
-  default configuration names the FP8 rows; where they are missing the engine uses the iq4_nl table beside the pack
-  and prints that it does.
+- `local/fetch-rco-1214.sh` downloads the seven shards with `aria2c` (4 connections, `CONN`), checks them against the
+  repository's SHA256SUMS, and writes the geometry overlay `local/rco-1214-meta/meta.gguf` with
+  `tools/v41/ds41_pack_meta.py` when it is missing (its reference geometry is
+  `local/rco-iq2xxs-meta/geometry-keys.json`, 8 KB, in the repo; the 1214 checkpoint's is the same).
+- The Engram tables are the pack's own (iq4_nl, 144 bytes a row, in shard 3), read in place: on the 1017 pack they
+  measured the same as the checkpoint's FP8 rows on Lucebox (ppl 10.33 against 10.37, KL 0.026).
 - `./build.sh` builds the vendored ggml (`third_party/llama.cpp/ggml`) into `third_party/llama.cpp/build-hip`, the
   engine into `build-hip-fused`, the image encoders into `build-vision` (GLM, Qwen) and `build-vision-hy4`, and, once
   Inkling's model is downloaded, Inkling's engine `build-inkling/almond-inkling-native` and its encoder; `ROCM`, `GFX`, `JOBS`, `REBUILD_GGML=1`
@@ -398,7 +395,7 @@ Through the API the level is `reasoning_effort`, `reasoning.effort` (OpenAI) or 
 the model answers (docs/MODELS.md, "Loops in the thinking").
 
 The API for another program (an agent harness, an IDE): `./almond serve --router` (or `./almond --keep`) and point it at
-`http://127.0.0.1:8150/v1`; `GET /v1/models` lists every profile whose files are downloaded (`deepseek-v4.1-flash-1017`,
+`http://127.0.0.1:8150/v1`; `GET /v1/models` lists every profile whose files are downloaded (`deepseek-v4.1-flash-1214`,
 `glm-5.3-flash`, `qwen3.8-flash-next`, ...). `--session-log DIR`
 (or `ALMOND_SESSION_LOG`) writes every request and its answer to `DIR/<date>.jsonl`, for debugging. A request whose `max_tokens` does not fit beside its prompt (a harness sending the
 model's 128K) gets the room left instead of a 400 (`"fit_max_tokens": true` in the configurations).
@@ -413,19 +410,17 @@ Where the encoder runs:
 | GLM-5.3-Flash | `models/glm53-vision` | card 0, in 2.7 GB the engine lends it for the request |
 | Qwen4-35B-A3B, Qwen3.8-27B, Inkling 2 Mini | the model's mmproj | card 0, only while a request's pictures are read, in memory the engine lends it |
 | Qwen3.8-Flash-Next, Hy4-flash | the model's mmproj | the CPU (the cards keep their expert cache) |
-| DeepSeek-V4.1-Flash | `models/vision-1017` | card 0, loaded for a request with images (below) |
+| DeepSeek-V4.1-Flash | `models/vision-1214` | card 0, loaded for a request with images (below) |
 
 `local/fetch.sh` has an item for each encoder (`qwen-vision`, `qwen4-vision`, `qwen27-vision`,
 `hy4-vision`, `inkling-vision`); a profile whose encoder is there picks its `-vision` configuration by itself.
 Qwen4 has an architecture that build-vision's llama.cpp does not know, so its encoder reads a
 vocabulary-only GGUF (`tools/qwen/vocab_gguf.py`).
 
-**DeepSeek-V4.1-Flash:** images need the model's image routing bias, `blk.N.exp_probs_b_vl.bias`, which the GSQ-RCO pack does not carry. It is
-in the repository as `local/rco-iq2xxs-meta/vl-bias.gguf` (61 KB): the checkpoint's `ffn.gate.bias_vl`, as
-ISTA-DASLab publish it (`exp_probs_b_vl.f32`), written by `tools/v41/ds41_vl_bias.py`; the configurations add it with
-`DS41_VL_BIAS`. The pack's text bias is bit-identical to the checkpoint's in all 40 layers, so the pack's routing was
-not recalibrated and the image bias fits it. With the image encoder in `models/vision-1017` (`local/fetch-rco-1017.sh`
-builds it from the checkpoint), `./almond serve` picks `local/ds41-local-vision.json` (`-1gpu-vision` for one card).
+**DeepSeek-V4.1-Flash:** images need the model's image routing bias, `blk.N.exp_probs_b_vl.bias`, which the 1214 pack
+carries. With the image encoder in `models/vision-1214` (`local/fetch.sh deepseek-vision` builds it from the 1214
+checkpoint's vision tower, `tools/v41/vision/make_vision_gguf.py --checkpoint 1214`), `./almond serve` picks
+`local/ds41-local-vision.json` (`-1gpu-vision` for one card).
 
 The encoder (0.9 GiB) is loaded on card 0 only for a request with images, in the VRAM the expert cache gives up for
 the prompt, and freed before the cache re-opens; text requests never load it. A 22x70-patch image is loaded in 0.6 s
