@@ -374,16 +374,30 @@ bool Ds41Engram::open_gguf(const Ds41Geometry & g, const std::vector<std::string
     catch (const std::exception & e) { err = "engram: " + std::string(e.what()); return false; }
     const int64_t nel = (int64_t) g.engram_layers.size();
     for (int64_t e = 0; e < nel; ++e) {
-        const std::string name = "blk." + std::to_string(g.engram_layers[(size_t) e]) + ".engram_embd.weight";
+        std::string name = "blk." + std::to_string(g.engram_layers[(size_t) e]) + ".engram_embd.weight";
         size_t si = 0;
         const TensorInfo * t = m->find(name, &si);
+        // llama.cpp's upstream layout (AtomicChat's / Unsloth's 1214 GGUFs): both tables in one per_layer_token_embd
+        // [dim, rows of every layer], stacked in the layers' order - this layer's rows start after the earlier ones'
+        uint64_t row0 = 0;
+        if (!t && (t = m->find("per_layer_token_embd.weight", &si)) != nullptr) {
+            name = "per_layer_token_embd.weight";
+            for (int64_t p = 0; p < e; ++p) row0 += (uint64_t) g.engram_rows[(size_t) p];
+            int64_t total = 0;
+            for (int64_t r : g.engram_rows) total += r;
+            if (t->shape.size() != 2 || (int64_t) t->shape[0] != dim_ || (int64_t) t->shape[1] != total) {
+                err = "engram: per_layer_token_embd has the wrong shape for the geometry's tables";
+                return false;
+            }
+        }
         if (!t) { err = "engram: " + name + " not in " + path; return false; }
         if (t->type != kIq4Nl) {
             err = "engram: " + name + " is " + ggml_type_name(t->type) + "; a GGUF table is read as iq4_nl";
             return false;
         }
         const int64_t rows = g.engram_rows[(size_t) e];
-        if (t->shape.size() != 2 || (int64_t) t->shape[0] != dim_ || (int64_t) t->shape[1] != rows) {
+        if (row0 == 0 && name != "per_layer_token_embd.weight" &&
+            (t->shape.size() != 2 || (int64_t) t->shape[0] != dim_ || (int64_t) t->shape[1] != rows)) {
             err = "engram: " + name + " has shape [" + std::to_string(t->shape[0]) + ", " +
                   std::to_string(t->shape.size() > 1 ? t->shape[1] : 0) + "], expected [" + std::to_string(dim_) +
                   ", " + std::to_string(rows) + "]";
@@ -394,9 +408,9 @@ bool Ds41Engram::open_gguf(const Ds41Geometry & g, const std::vector<std::string
         T.fd_w = ::open(sh.path().c_str(), O_RDONLY);
         if (T.fd_w < 0) { err = "engram: cannot open " + sh.path(); return false; }
         ::posix_fadvise(T.fd_w, 0, 0, POSIX_FADV_RANDOM);
-        T.off_w = sh.data_start() + t->offset;
-        T.rows = rows;
         T.rb = (uint32_t) (dim_ / 32 * 18);   // ggml_row_size(iq4_nl, dim): 18 bytes per 32 values
+        T.off_w = sh.data_start() + t->offset + row0 * T.rb;
+        T.rows = rows;
         T.sb = 0;
         T.iq4 = true;
         T.rm_w = raw_map(sh.path(), T.fd_w);

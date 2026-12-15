@@ -114,6 +114,14 @@ struct WStore {
     bool has(const std::string & n) const { return t.count(n) != 0; }
 };
 
+// the Engram gate weight q_norm * k_norm [D, HC]: llama.cpp's upstream DeepSeek-V4.1 layout stores the product itself
+// (engram_gate, F32; AtomicChat's / Unsloth's 1214 GGUFs; ported from Xolotl 51a4b712e)
+ggml_tensor * engram_wqk(const WStore & w, ggml_context * gc, int64_t il) {
+    const std::string b = "blk." + std::to_string(il) + ".";
+    if (w.has(b + "engram_gate.weight")) return w.get(b + "engram_gate.weight");
+    return ggml_mul(gc, w.get(b + "engram_q_norm.weight"), w.get(b + "engram_k_norm.weight"));
+}
+
 bool is_routed(const std::string & n) {
     return n.find("_exps.") != std::string::npos || n.find("ffn_exps_") != std::string::npos;
 }
@@ -293,15 +301,16 @@ static bool load_weights(Ds41Dense::Impl & im, std::string & err) {
     auto skip = [&](const std::string & n) {
         return is_routed(n) || n == "token_embd.weight" || n.find(".engram_embd.") != std::string::npos ||
                n == "engram_token_map.weight" || n == "engram_primes.weight" ||
-               n == "engram_multipliers.weight" || n == "engram_offsets.weight";   // the overlay carries these arrays
+               n == "engram_multipliers.weight" || n == "engram_offsets.weight" ||   // the overlay carries these arrays
+               n == "per_layer_token_embd.weight";   // upstream layout: both Engram tables, read by Ds41Engram (--engram)
     };
     // A foreign (RCO) pack stores the two Engram norm projections as bf16, and their product feeds an F32 mul: both
     // paths read them as F32 (the GPU path converts and uploads them with the rest, the CPU path converts in place).
     auto foreign_force = [&](const TensorInfo & ti) -> int {
         if (!foreign || ti.shape.size() != 2) return -1;
-        static const std::string qn = ".engram_q.weight", kn = ".engram_k.weight";
+        static const std::string qn = ".engram_q.weight", kn = ".engram_k.weight", gn = ".engram_gate.weight";
         const std::string & n = ti.name;
-        for (const std::string * sfx : { &qn, &kn })
+        for (const std::string * sfx : { &qn, &kn, &gn })
             if (n.size() >= sfx->size() && n.compare(n.size() - sfx->size(), sfx->size(), *sfx) == 0)
                 return (int) GGML_TYPE_F32;
         return -1;
@@ -644,7 +653,7 @@ static ggml_cgraph * build_attn(Ds41Dense::Impl & im, ggml_context * gc, int il,
         ggml_tensor * kv = ggml_mul_mat(gc, im.BL(il, "engram_kv.weight"), rows);          // [(HC+1) D, n]
         ggml_tensor * key = ggml_view_3d(gc, kv, D, HC, n, (size_t) D * 4, kv->nb[1], 0);
         ggml_tensor * val = ggml_view_3d(gc, kv, D, 1, n, (size_t) D * 4, kv->nb[1], (size_t) HC * D * 4);
-        ggml_tensor * wqk = ggml_mul(gc, im.BL(il, "engram_q_norm.weight"), im.BL(il, "engram_k_norm.weight"));   // [D, HC]
+        ggml_tensor * wqk = engram_wqk(im.w, gc, il);   // [D, HC]
         ggml_tensor * hn = ggml_rms_norm(gc, x, (float) G.rms_eps);
         ggml_tensor * kn = ggml_rms_norm(gc, cont_if(gc, key), (float) G.rms_eps);
         ggml_tensor * dot = ggml_sum_rows(gc, ggml_mul(gc, ggml_mul(gc, hn, wqk), kn));    // [1, HC, n]
@@ -1004,7 +1013,7 @@ static ggml_cgraph * build_attn_kv_only(Ds41Dense::Impl & im, ggml_context * gc,
         ggml_tensor * kv = ggml_mul_mat(gc, im.BL(il, "engram_kv.weight"), rows);
         ggml_tensor * key = ggml_view_3d(gc, kv, D, HC, n, (size_t) D * 4, kv->nb[1], 0);
         ggml_tensor * val = ggml_view_3d(gc, kv, D, 1, n, (size_t) D * 4, kv->nb[1], (size_t) HC * D * 4);
-        ggml_tensor * wqk = ggml_mul(gc, im.BL(il, "engram_q_norm.weight"), im.BL(il, "engram_k_norm.weight"));
+        ggml_tensor * wqk = engram_wqk(im.w, gc, il);
         ggml_tensor * hn = ggml_rms_norm(gc, x, (float) G.rms_eps);
         ggml_tensor * kn = ggml_rms_norm(gc, cont_if(gc, key), (float) G.rms_eps);
         ggml_tensor * dot = ggml_scale(gc, ggml_sum_rows(gc, ggml_mul(gc, ggml_mul(gc, hn, wqk), kn)), 1.0f / std::sqrt((float) D));

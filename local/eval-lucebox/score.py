@@ -20,7 +20,9 @@ against = args[args.index("--against") + 1].rstrip("/") + "/" if "--against" in 
 e = os.path.dirname(os.path.abspath(__file__))
 toks = np.load(f"{e}/heldout_8x1024.npy")
 V = 129280
-tpath = f"{e}/teacher_8x1024.npz"
+# TEACHER=<npz> picks another teacher (2026-12-15: Lucebox's 1214 teacher, teacher_8x1024-1214.npz, ppl 8.73 on the
+# same tokens); default the 1017 one
+tpath = os.environ.get("TEACHER") or f"{e}/teacher_8x1024.npz"
 z = np.load(tpath) if os.path.exists(tpath) else None
 tidx, tlp = (z["idx"], z["lp"]) if z is not None else (None, None)
 

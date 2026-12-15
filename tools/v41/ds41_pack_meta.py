@@ -67,7 +67,10 @@ class Header:
             if t == 9:
                 at = rd("<I")
                 an = rd("<Q")
+                # (the upstream llama.cpp layout carries the Engram hash arrays as metadata: kept whole)
                 keep = (k.startswith("deepseek41.") and an <= 64) or k in (
+                    "deepseek41.engram.token_map", "deepseek41.ple.head_vocab_sizes",
+                    "deepseek41.ple.layer_multipliers", "deepseek41.ple.head_offsets") or k in (
                     "tokenizer.ggml.bos_token_id", "tokenizer.ggml.eos_token_id")
                 vals = None
                 if keep:
@@ -261,12 +264,37 @@ def main():
         width = 4 if int(ty) == 26 else 8   # I32 token map vs I64 primes/multipliers/offsets
         return payload(p, at, n, width)
 
-    tm = small("engram_token_map.weight")
-    pr = small("engram_primes.weight")
-    mu = small("engram_multipliers.weight")
-
+    upstream = "engram_token_map.weight" not in present and "per_layer_token_embd.weight" in present
     engr_rows = []
-    if a.engram:
+    if upstream:
+        # llama.cpp's upstream DeepSeek-V4.1 layout (AtomicChat's and Unsloth's 1214 GGUFs; ported from Xolotl 51a4b712e):
+        # the hash arrays are metadata (ple.head_vocab_sizes = the primes, ple.layer_multipliers), and both tables are
+        # one stacked per_layer_token_embd tensor, so each layer's rows are the sum of its bucket sizes
+        h0 = headers[0]
+        tm = list(h0.get("deepseek41.engram.token_map"))
+        pr = list(h0.get("deepseek41.ple.head_vocab_sizes"))
+        mu = list(h0.get("deepseek41.ple.layer_multipliers"))
+        ng = int(h0.get("deepseek41.ple.ngram_size"))
+        hp = int(h0.get("deepseek41.ple.heads_per_ngram"))
+        per = (ng - 1) * hp
+        engr_rows = [sum(pr[i * per:(i + 1) * per]) for i in range(len(pr) // per)]
+        if "deepseek41.ple.head_offsets" in h0.kv_wanted:
+            off, at = list(h0.get("deepseek41.ple.head_offsets")), 0
+            for j, v in enumerate(pr):
+                if off[j] != at:
+                    sys.exit("ple.head_offsets is not the running sum of ple.head_vocab_sizes")
+                at += v
+        ne, _, _ = present["per_layer_token_embd.weight"][0].tensors["per_layer_token_embd.weight"]
+        if int(ne[-1]) != sum(engr_rows):
+            sys.exit(f"per_layer_token_embd has {ne[-1]} rows, the bucket sizes sum to {sum(engr_rows)}")
+        print(f"upstream layout: engram table rows {engr_rows} (one stacked per_layer_token_embd)")
+    else:
+        tm = small("engram_token_map.weight")
+        pr = small("engram_primes.weight")
+        mu = small("engram_multipliers.weight")
+    if upstream:
+        pass
+    elif a.engram:
         efile = Header(a.engram)
         for l in (1, 14):
             name = f"blk.{l}.engram_embd.weight"

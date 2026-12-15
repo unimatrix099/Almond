@@ -361,7 +361,10 @@ inline std::string ds41_check_tensors(const GgufModel & m, Ds41Geometry & G, con
             const uint64_t ekv = (uint64_t) ((G.engram_ngram - 1) * G.engram_heads * G.engram_dim);
             // Which of the two name families this pack uses is a property of the pack, not of the overlay: one family
             // is q_norm / k_norm / kv, the GSQ-RCO pack's is q / k / wkv.
-            if (!m.find(b + "engram_q_norm.weight")) {
+            if (m.find(b + "engram_gate.weight")) {   // llama.cpp's upstream layout: q_norm * k_norm stored as one
+                add(b + "engram_gate.weight", { D, HC }, ANY);
+                add(b + "engram_kv.weight", { ekv, (HC + 1) * D }, ANY);
+            } else if (!m.find(b + "engram_q_norm.weight")) {
                 add(b + "engram_q.weight", { D, HC }, ANY);
                 add(b + "engram_k.weight", { D, HC }, ANY);
                 add(b + "engram_wkv.weight", { ekv, (HC + 1) * D }, ANY);
@@ -439,6 +442,7 @@ inline std::string ds41_check_tensors(const GgufModel & m, Ds41Geometry & G, con
     }
     auto extra_ok = [&](const std::string & n) {
         if (n.find(".engram_embd.") != std::string::npos) return true;   // a pack with the tables inside: read from --engram
+        if (n == "per_layer_token_embd.weight") return true;   // upstream layout: both tables stacked, read by Ds41Engram
         return foreign && (n == "engram_token_map.weight" || n == "engram_primes.weight" ||
                            n == "engram_multipliers.weight" || n == "engram_offsets.weight");
     };
