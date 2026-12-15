@@ -77,7 +77,7 @@ build-vision-cuda12.bat
 /local/agent-memory/
 /local/doc-index.sqlite
 /local/*.bin
-!/local/rank.bin
+!/local/rank-1214.bin
 /local/*.ids
 /.hf-cache/
 /.run/
