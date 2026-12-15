@@ -13,7 +13,8 @@ Commands:
   ./almond serve [--router]          a server without the chat: one model (--model glm / qwen, DeepSeek by default)
                                      or the router; ./almond serve --help for its options
   ./almond stop [SECONDS]            stop this folder's servers (killed if still running after 30 s)
-  ./almond models                    the models downloaded, their quantization and size, the configurations using them
+  ./almond models                    the models downloaded, their quantization and size, the configurations using them,
+                                     then the names -m takes (one per router entry whose files are there)
   ./almond telegram                  the same chat on a Telegram bot (local/telegram.json)
   ./almond --monitor [--plain]       the running server's state, refreshed every second
 
@@ -24,7 +25,7 @@ Saved chats and engine sessions (nothing is started):
   ./almond --clear-sessions [-m MODEL] the engines' caches to the trash (no engine running): a chat whose cache is
                                        gone is kept, only its prompt is read again
 
-Models (-m, a name from /models or its start): glm, deepseek, qwen, qwen27, qwen-q4, qwen27-q8, qwen27-dspine,
+Models (-m, a name from /models or its start): glm, deepseek, qwen, qwen4, qwen27, qwen27-q8, qwen27-dspine,
 inkling, inkling-dspark, hy4 ...  Thinking levels are the model's own: GLM-5.3-Flash low / high / max (it always
 thinks); DeepSeek-V4.1 off / low / high / max (= 0 / 50 / 75 / 100); Qwen3.8 off / low / medium / xhigh.
 """
@@ -2936,7 +2937,7 @@ class Chat:
     def find(self, name: str):
         n = name.lower()
         # the launcher's model names; "qwen" would otherwise also match the two Qwen3.8-27B entries
-        alias = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next-q4", "qwen-q4": "qwen3.8-flash-next-q4", "qwen-1m": "qwen3.8-flash-next-q4-1m", "qwen27": "qwen3.8-27b",
+        alias = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b", "ds41-antirez": "deepseek-v4.1-flash-1017-antirez-q2",
                  "qwen27-q8": "qwen3.8-27b-q8", "qwen27-dspine": "qwen3.8-27b-dspine", "qwen27-q8-dspine": "qwen3.8-27b-q8-dspine", "hy4": "hy4-flash", "hy4-256k": "hy4-flash-256k", "inkling": "inkling-2-mini", "inkling-dspark": "inkling-2-mini-dspark"}.get(n, n)
         for want in (n, alias):
             for m in self.models:
@@ -4586,6 +4587,36 @@ def models_text(color: bool = True) -> str:
             rows.append(f"  {d.name + ('/' if d.is_dir() else ''):<32} {gb(n):>9}")
         free = os.statvfs(m)
         rows.append(f"  {'total':<32} {gb(total):>9}   free on the disk: {gb(free.f_bavail * free.f_frsize)}")
+    rows += ["", g(BOLD, f"  {'-m NAME':<12} {'model id':<36} {'context':>7}  {'cards':<5} configuration (local/router.json, "
+                          "the ones whose files are downloaded)")]
+    for e in router.get("models") or []:
+        run = ["--model", e.get("model", "ds41")] + (["--config", e["config"]] if e.get("config") else [])
+        try:
+            r = subprocess.run([sys.executable, str(ROOT / "tools" / "cli" / "launch.py"), *run, "--describe"],
+                               cwd=ROOT, capture_output=True, text=True, timeout=60)
+            info = json.loads((r.stdout.strip().splitlines() or [""])[-1])
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            continue                                    # its files are missing (launch.py: "missing for ...")
+        mid = e.get("id") or info.get("model", "?")
+        # the short name: the router entry's own model when it has no config (glm, ds41), else an alias, else the id
+        names = sorted((k for k, v in CHAT_ALIASES.items() if v == mid and k not in LEGACY_IDS), key=len)
+        short = e.get("model", "ds41") if not e.get("config") else names[0] if names else mid
+        cfg = e.get("config") or f"local/{e.get('model')}-local.json"
+        try:
+            c = json.loads((ROOT / cfg).read_text())
+        except (OSError, ValueError):
+            c = {}
+        gpu = c.get("gpu", 0)
+        gpu = ",".join(map(str, gpu)) if isinstance(gpu, list) else str(gpu)
+        ctx = info.get("max_context")
+        if not ctx:                                     # hy4's describe has none: its -c in the config
+            a = [str(x) for x in c.get("args") or []]
+            ctx = next((int(a[i + 1]) for i, x in enumerate(a[:-1])
+                        if x in ("-c", "--ctx-size", "--max-context") and a[i + 1].isdigit()), 0)
+        ctx = "?" if not ctx else f"{ctx // 1048576}M" if ctx % 1048576 == 0 else f"{ctx // 1024}K"
+        rows.append(f"  {short:<12} {mid:<36} {ctx:>7}  {gpu:<5} {cfg}")
+    rows.append(g(DIM, "  (-m also takes the model id or its start; a -vision configuration is picked when its "
+                       "encoder is there)"))
     return "\n".join(rows)
 
 
@@ -4600,7 +4631,10 @@ def sessions_text() -> str:
     return "\n".join(lines)
 
 
-CHAT_ALIASES = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next-q4", "qwen-q4": "qwen3.8-flash-next-q4", "qwen-1m": "qwen3.8-flash-next-q4-1m", "qwen27": "qwen3.8-27b",
+# the model ids before a single quantization stopped being named in them (2026-12-15): saved chats still carry them
+LEGACY_IDS = {"qwen3.8-flash-next-q4", "qwen3.8-flash-next-q4-1m", "qwen4-35b-a3b-q8"}
+
+CHAT_ALIASES = {"ds41": "deepseek", "ds4": "deepseek", "qwen": "qwen3.8-flash-next", "qwen-q4": "qwen3.8-flash-next", "qwen-1m": "qwen3.8-flash-next-1m", "qwen4": "qwen4-35b-a3b", "qwen3.8-flash-next-q4": "qwen3.8-flash-next", "qwen3.8-flash-next-q4-1m": "qwen3.8-flash-next-1m", "qwen4-35b-a3b-q8": "qwen4-35b-a3b", "qwen27": "qwen3.8-27b", "ds41-antirez": "deepseek-v4.1-flash-1017-antirez-q2",
                 "qwen27-q8": "qwen3.8-27b-q8", "qwen27-dspine": "qwen3.8-27b-dspine", "qwen27-q8-dspine": "qwen3.8-27b-q8-dspine", "hy4": "hy4-flash", "hy4-256k": "hy4-flash-256k", "inkling": "inkling-2-mini", "inkling-dspark": "inkling-2-mini-dspark"}
 
 

@@ -137,7 +137,8 @@ instead.
 `./almond models` lists what is downloaded: each item of `local/fetch.sh` (its quantization and source in the
 description), present / partial / missing, what its files take on the disk, the configurations that use it (and
 whether the router lists them), then each folder of `models/` as du measures it and the free space
-(`local/fetch.sh --tsv` is the table it reads).
+(`local/fetch.sh --tsv` is the table it reads), and last the names `-m` takes: one per `local/router.json` entry
+whose files are there, with its model id, context, cards and configuration.
 
 Besides the chat APIs, each model's server answers llama-server's `POST /tokenize` (`{"content", "with_pieces"}`),
 `/detokenize` (`{"tokens"}`) and `/apply-template` (an OpenAI chat request -> the prompt the engine reads, its ids
@@ -398,7 +399,7 @@ the model answers (docs/MODELS.md, "Loops in the thinking").
 
 The API for another program (an agent harness, an IDE): `./almond serve --router` (or `./almond --keep`) and point it at
 `http://127.0.0.1:8150/v1`; `GET /v1/models` lists every profile whose files are downloaded (`deepseek-v4.1-flash-1017`,
-`glm-5.3-flash`, `qwen3.8-flash-next-q4`, ...). `--session-log DIR`
+`glm-5.3-flash`, `qwen3.8-flash-next`, ...). `--session-log DIR`
 (or `ALMOND_SESSION_LOG`) writes every request and its answer to `DIR/<date>.jsonl`, for debugging. A request whose `max_tokens` does not fit beside its prompt (a harness sending the
 model's 128K) gets the room left instead of a 400 (`"fit_max_tokens": true` in the configurations).
 

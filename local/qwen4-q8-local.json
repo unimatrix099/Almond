@@ -37,7 +37,7 @@
   },
   "cwd": ".",
   "tokenizer": "models/qwen4-35b-q8-pack/tokenizer",
-  "model_name": "qwen4-35b-a3b-q8",
+  "model_name": "qwen4-35b-a3b",
   "log": "local/serve-qwen4-q8-engine.log",
   "port": 8150,
   "backend": "hip",

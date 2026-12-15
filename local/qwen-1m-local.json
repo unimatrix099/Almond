@@ -58,7 +58,7 @@
   },
   "cwd": ".",
   "tokenizer": "models/qwen38-q4-pack/tokenizer",
-  "model_name": "qwen3.8-flash-next-q4-1m",
+  "model_name": "qwen3.8-flash-next-1m",
   "log": "local/serve-qwen-q4-1m-engine.log",
   "port": 8150,
   "backend": "hip",
