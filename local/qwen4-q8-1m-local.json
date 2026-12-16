@@ -27,7 +27,6 @@
     "--vram-reserve-mib",
     "400",
     "--vision",
-    "--vram-elastic",
     "--peer-device",
     "1"
   ],
@@ -62,12 +61,8 @@
     "exe": "build-vision/build/bin/almond-vision",
     "mmproj": "models/qwen4-35b/mmproj-BF16.gguf",
     "model": "models/qwen4-35b/Qwen4-35B-A3B-vocab.gguf",
-    "gpu": true,
-    "cuda_device": 0,
-    "on_demand": true,
+    "gpu": false,
     "max_tokens": 300,
-    "threads": 12,
-    "f32_matmul": true,
-    "no_flash_attn": true
+    "threads": 12
   }
 }
