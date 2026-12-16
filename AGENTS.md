@@ -64,6 +64,8 @@ the terminal chat and agent (`./almond`, `tools/cli/almond_cli.py`); configurati
   configuration only (the one-card one at 256K has 0.02 GiB left with it): through the server on the 1M configuration
   at temperature 0.6 code 91.8-100.2 tok/s against 69.6, prose 64-65 against 70, the same distribution; requests above
   temperature 0.8 are not drafted (no gain at 1.0). The 192K one-card DSpark configurations were removed on 2026-11-25.
+- Qwen4-35B-A3B: `local/qwen4-q8-local.json` (one card, 256K); `local/qwen4-q8-1m-local.json` (`./almond -m qwen4-1m`) two cards
+  (card 1 as peer device), 1M, the GGUF's own context length (no YaRN), int8 KV with 32K resident; not measured yet.
 - Qwen: `local/qwen-local.json`, Unsloth's UD-Q4_K_XL (Dynamic 3.1) on two cards with at most 56 GiB of experts in
   RAM, images on (the encoder `models/qwen38-q4/mmproj-Qwen3.8-Flash-Next-BF16.gguf`): the GGUF's four shards in
   `models/qwen38-q4`, its pack in `models/qwen38-q4-pack` (`tools/qwen/iq_pack.py`), the MTP block in
