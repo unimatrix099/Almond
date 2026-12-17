@@ -1406,13 +1406,22 @@ size_t Ds41GgufBlobs::blob_bytes(int64_t l) const {
     return im_->stride[0][(size_t) l] + im_->stride[1][(size_t) l] + im_->stride[2][(size_t) l];
 }
 
+// local: a thread that sets this reads through the page cache (the VRAM seed's readers: the seeded head is the same
+// ~16 GiB of the file after every big prompt, so with spare RAM the second seed onward is served from memory).
+// Opt-in (ALMOND_SEED_BUFFERED=1): measured no gain here - the head does not fit the spare RAM beside a 104 GiB arena.
+thread_local bool tl_blob_buffered = false;
+static bool seed_buffered() {
+    static const bool on = std::getenv("ALMOND_SEED_BUFFERED") && std::getenv("ALMOND_SEED_BUFFERED")[0] == '1';
+    return on;
+}
+
 void Ds41GgufBlobs::read_span(int r, int64_t layer, int64_t expert, size_t lo, size_t hi, uint8_t* dst) const {
     const size_t sz = im_->stride[r][(size_t) layer];
     if (hi > sz) hi = sz;
     if (lo >= hi) return;
     const size_t n = hi - lo;
     const int fdv = im_->fd[r].empty() ? -1 : im_->fd[r][(size_t) layer];
-    const int dfv = im_->dfd[r].empty() ? -1 : im_->dfd[r][(size_t) layer];
+    const int dfv = (tl_blob_buffered || im_->dfd[r].empty()) ? -1 : im_->dfd[r][(size_t) layer];
     const uint64_t off = (fdv >= 0 || dfv >= 0) ? im_->foff[r][(size_t) layer] + (uint64_t) expert * sz + lo : 0;
     if (dfv >= 0) {   // O_DIRECT: the aligned span around the range, then the range out of it
         constexpr uint64_t A = 4096;
@@ -2256,6 +2265,7 @@ bool Ds41MoeTier::seed_from_ranked(const std::vector<std::pair<int32_t, int32_t>
         }
         std::atomic<size_t> nx{0};
         std::atomic<bool> bad{false};
+        std::atomic<int64_t> seed_rd_us{0}, seed_cp_us{0};
         std::mutex mu;
         std::string terr;
         std::vector<std::thread> th;
@@ -2264,13 +2274,18 @@ bool Ds41MoeTier::seed_from_ranked(const std::vector<std::pair<int32_t, int32_t>
         for (int k = 0; k < nth; ++k)
             th.emplace_back([&]() {
                 uint8_t* buf = nullptr;
+                tl_blob_buffered = seed_buffered();
                 if (cudaMallocHost((void**) &buf, (size_t) im_->blob) != cudaSuccess) {
                     bad = true;
                     return;
                 }
                 for (size_t q; !bad && (q = nx.fetch_add(1)) < fjobs.size();) {
                     const auto& j = fjobs[q];
+                    const double tr0 = now_ms();
                     im_->blobs->read(j[1], j[2], buf);
+                    const double tr1 = now_ms();
+                    seed_rd_us += (int64_t) ((tr1 - tr0) * 1000);
+                    struct CpT { double t0; std::atomic<int64_t>& a; ~CpT() { a += (int64_t) ((now_ms() - t0) * 1000); } } cpt{tr1, seed_cp_us};
                     // local (slow PCIe / NVMe box): buf is pinned (cudaMallocHost), so copy it straight to the slot
                     // outside the lock - fill_slot_blocking's staging memcpy + blocking copy under one mutex
                     // serialized all readers (seed 9.2 s for 16 GiB)
@@ -2285,6 +2300,10 @@ bool Ds41MoeTier::seed_from_ranked(const std::vector<std::pair<int32_t, int32_t>
                 cudaFreeHost(buf);
             });
         for (auto& t : th) t.join();
+        const double tj = now_ms();
+        if (std::getenv("ALMOND_SEED_PROF"))
+            std::fprintf(stderr, "seed prof: %zu file jobs on %d threads, %lld filled; threads joined after %.2f s; read %.2f s, copy %.2f s (thread sums)\n",
+                         fjobs.size(), nth, (long long) filled, (tj - t0) / 1000.0, seed_rd_us / 1e6, seed_cp_us / 1e6);
         if (cudaStreamSynchronize((cudaStream_t) 0) != cudaSuccess && !bad) {
             terr = "seed: queued fills failed";
             bad = true;

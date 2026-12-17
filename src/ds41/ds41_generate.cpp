@@ -1996,7 +1996,17 @@ int ds41_main(int argc, char ** argv) {
                     // grows, the chunk's buffers ~1.3 with 256 MiB halves) less what is free already
                     size_t fr0 = 0, tt0 = 0;
                     ggml_backend_dev_memory(ggml_backend_get_device(be), &fr0, &tt0);
-                    const int64_t lend_bytes = (int64_t) (lend_gib * 1073741824.0) - (int64_t) fr0;
+                    // local (ALMOND_SERVE_LEND_ADAPT=1): lend what THIS batch's width needs by the cap formula below
+                    // (free >= max(1, margin) + 4.3 GiB + 0.95 MiB a column, + 0.3 GiB slack) instead of a fixed
+                    // 6 GiB, so a 1K-8K batch still runs at full width with the rest of the cache in place - on a
+                    // slow NVMe / PCIe box the full release costs a 7.5-10 s re-seed from the file
+                    static const bool lend_adapt = std::getenv("ALMOND_SERVE_LEND_ADAPT") && std::getenv("ALMOND_SERVE_LEND_ADAPT")[0] == '1';
+                    double lend_want = lend_gib;
+                    if (lend_adapt) {
+                        const int bw = std::min(PB, (dh + SB - 1) / SB * SB);
+                        lend_want = std::max(lend_gib, std::max(1.0, a.vram_margin_gib) + 4.3 + 0.3 + 0.95 * bw / 1024.0);
+                    }
+                    const int64_t lend_bytes = (int64_t) (lend_want * 1073741824.0) - (int64_t) fr0;
                     if (lend_bytes > 0 && tier.lend_cache(lend_bytes, err)) {
                         keep = lent = true;
                         std::fprintf(stderr, "serve: VRAM cache lent %.2f GiB for a %d-token batch: %lld of %lld experts out (%.2f s)\n",
