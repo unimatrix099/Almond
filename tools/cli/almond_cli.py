@@ -1181,6 +1181,7 @@ class Bar:
         self.depth, self.resized, self.h = 0, False, 0
         self.drawn = 0                          # the columns the line took when it was last drawn
         self.phase = "thinking"                 # what the stream shows: thinking / answer
+        self.extra = 0                          # 1: the row above the line holds what you type while it answers
 
     def rows(self):
         s = os.get_terminal_size(sys.stdout.fileno())
@@ -1220,8 +1221,22 @@ class Bar:
             for k in range(1, min(4, -(-self.drawn // max(1, w)))):
                 if h - k >= 1:
                     seq += f"\x1b[{h - k};1H\x1b[2K"
-            sys.stdout.write(seq + f"\x1b[1;{max(1, h - 1)}r\x1b8")
+            if self.extra and old and old != h:  # the typing row moved with the bottom: blank where it was
+                seq += f"\x1b[{max(1, old - 1)};1H\x1b[2K"
+            sys.stdout.write(seq + f"\x1b[1;{max(1, h - 1 - self.extra)}r\x1b8")
             self.draw()
+
+    def _reserve(self, want: int, h: int):
+        """Give the typing row (want 1) or take it back (0): the conversation scrolls up one row first, so the row
+        it was writing on is not covered."""
+        if want == self.extra or h < 4:
+            return
+        if want:
+            seq = f"\x1b7\x1b[{h - 1};1H\n\x1b8\x1b[A\x1b7\x1b[1;{h - 2}r\x1b8"
+        else:
+            seq = f"\x1b7\x1b[{h - 1};1H\x1b[2K\x1b[1;{h - 1}r\x1b8"
+        self.extra = want
+        sys.stdout.write(seq)
 
     def stop(self):
         if not self.on:
@@ -1229,7 +1244,9 @@ class Bar:
         with self.lock:
             self.on = False
             h, _ = self.rows()
-            sys.stdout.write(f"\x1b7\x1b[r\x1b[{h};1H\x1b[2K\x1b8")
+            typing = f"\x1b[{h - 1};1H\x1b[2K" if self.extra else ""
+            self.extra = 0
+            sys.stdout.write(f"\x1b7\x1b[r{typing}\x1b[{h};1H\x1b[2K\x1b8")
             sys.stdout.flush()
         signal.signal(signal.SIGWINCH, signal.SIG_DFL)
 
@@ -1243,9 +1260,13 @@ class Bar:
             try:
                 h, w = self.rows()
                 pre_p, pre_c = TYPEAHEAD.status()
+                typed = TYPEAHEAD.typing(w - 1)
+                # the row is taken once you start typing and kept until the answer ends (no jumping per key)
+                self._reserve(1 if typed is not None and (typed[0] or self.extra) else 0, h)
                 line = self.text[:max(0, w - 1 - len(pre_p))]
                 self.drawn = len(pre_p) + len(line)
-                sys.stdout.write(f"\x1b7\x1b[{h};1H\x1b[2K{pre_c}{DIM}{line}{RESET}\x1b8")
+                row = f"\x1b[{h - 1};1H\x1b[2K{typed[1]}" if self.extra and typed else ""
+                sys.stdout.write(f"\x1b7{row}\x1b[{h};1H\x1b[2K{pre_c}{DIM}{line}{RESET}\x1b8")
                 sys.stdout.flush()
             finally:
                 self.depth -= 1
@@ -1600,6 +1621,10 @@ class TypeAhead:
             return
         self.stop_ev.set()
         self.thread.join(1)
+        with self.lock:
+            self.on = False
+        if self.redraw:                         # give the typing row back
+            self.redraw()
         try:
             termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, self.saved)
         except termios.error:
@@ -1657,11 +1682,19 @@ class TypeAhead:
         if n:
             parts_p.append(f"{n} queued")
             parts_c.append(f"{YELLOW}{n} queued{RESET}")
-        if self.on:
-            tail = buf[-40:] if len(buf) > 40 else buf
-            parts_p.append(f"› {tail}▏")
-            parts_c.append(f"{CYAN}›{RESET} {tail}{CYAN}▏{RESET}")
+        if not parts_p:
+            return "", ""
         return " ".join(parts_p) + "  │ ", " ".join(parts_c) + f"  {GRAY}│{RESET} "
+
+    def typing(self, width: int) -> tuple[str, str] | None:
+        """(plain, colored) for the typing row while an answer streams (None when not): the line's end that fits."""
+        with self.lock:
+            if not self.on:
+                return None
+            buf = self.buf
+        room = max(8, width - 4)
+        tail = ("…" + buf[-(room - 1):]) if len(buf) > room else buf
+        return buf, f"{GREEN}❯{RESET} {tail}{CYAN}▏{RESET}"
 
     def pop(self) -> str | None:
         with self.lock:
