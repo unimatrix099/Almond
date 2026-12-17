@@ -1,0 +1,34 @@
+[
+ {
+  "prompt": "What is the capital of Australia? Answer in one sentence.",
+  "text": "The capital of Australia is Canberra."
+ },
+ {
+  "prompt": "Compute 17*23 and show the steps briefly.",
+  "text": "17 × 23 = (17 × 20) + (17 × 3) = 340 + 51 = **391**."
+ },
+ {
+  "prompt": "Explain how a B-tree insertion works, step by step, with a small example.",
+  "text": "# B-Tree Insertion: Step by Step\n\nA B-tree is a self-balancing search tree where every node can hold multiple keys and have multiple children. Insertion always happens at a **leaf**, and the tree is kept balanced by **splitting** overfull nodes.\n\n## The Rules (using a B-tree of order *m* = 3, i.e., max 2 keys per node)\n\n- Every node holds at most **m − 1 = 2 keys** (and up to 3 children).\n- Every non-root node holds at least **⌈"
+ },
+ {
+  "prompt": "Write a Python function that returns the n-th Fibonacci number iteratively.",
+  "text": "Here's a Python function that returns the n-th Fibonacci number iteratively:\n\n```python\ndef fibonacci(n):\n    \"\"\"\n    Return the n-th Fibonacci number iteratively.\n    \n    Args:\n        n (int): The index of the Fibonacci number to return (0-indexed).\n    \n    Returns:\n        int: The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    \"\"\"\n    if n < 0:\n        raise ValueError(\"n must be a non-negative integer\")\n    \n    if n == 0:\n        return 0\n    if n =="
+ },
+ {
+  "prompt": "List the planets of the solar system in order from the Sun.",
+  "text": "The planets of the solar system, in order from the Sun, are:\n\n1. Mercury\n2. Venus\n3. Earth\n4. Mars\n5. Jupiter\n6. Saturn\n7. Uranus\n8. Neptune\n\n(Pluto is classified as a dwarf planet, not a major planet.)"
+ },
+ {
+  "prompt": "Translate to French: 'The weather is nice today, let's go for a walk.'",
+  "text": "Il fait beau aujourd'hui, allons nous promener."
+ },
+ {
+  "prompt": "What causes the seasons on Earth? Two sentences.",
+  "text": "Earth's axial tilt of about 23.5 degrees means that as the planet orbits the Sun, different hemispheres receive more direct sunlight at different times of year. This changing angle and duration of sunlight—not distance from the Sun—drives the seasonal temperature and daylight cycles."
+ },
+ {
+  "prompt": "Write a haiku about a lighthouse.",
+  "text": "Tall tower of stone,\nA single eye in the dark—\nGuiding ships to shore."
+ }
+]

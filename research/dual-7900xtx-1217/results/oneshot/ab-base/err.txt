@@ -1,0 +1,28 @@
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 49120 MiB):
+  Device 0: AMD Radeon RX 7900 XTX, gfx1100 (0x1100), VMM: no, Wave Size: 32, VRAM: 24560 MiB
+  Device 1: AMD Radeon RX 7900 XTX, gfx1100 (0x1100), VMM: no, Wave Size: 32, VRAM: 24560 MiB
+kv: compressed KV NVFP4 + indexer keys MXFP4 (--kv-fp4, exact)
+kv: compressed KV + indexer keys as q8_0 (--kv-q8/--kv-type)
+engram: models/ds41-unsloth/DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS-00006-of-00006.gguf: 3726 extents, /dev/nvme0n1p1 not readable - filesystem reads
+engram: models/ds41-unsloth/DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS-00006-of-00006.gguf: 3711 extents, /dev/nvme0n1p1 not readable - filesystem reads
+enc-skip: cut at layer 20 (last kv source), replay window 2560 (reach 2560)
+VRAM: 16.23 GiB free after the dense half -> 15.73 GiB of expert slots (margin 0.50)
+peer: device 1, 23.95 GiB free of 23.98 GiB
+arena: pinned (cudaHostRegister PORTABLE ok; large pages skipped (ALMOND_NO_LARGEPAGES); using 4 KB pages)
+tier: 0 experts in VRAM, 9755 in the RAM arena (92.0 GiB), 3732 file tier; seeded in 86.2 s
+loaded in 88.8 s: 40 layers, ctx 262144, prefill chunk 0, experts gpu, 7 classes
+enc-skip: first batch B=19, cut=0 (phase A 0 cols, phase B 19)
+ds4_moe: run_chunk: layer 0 stays on MMVQ (types 19/19/10)
+ds4_moe: run_chunk: layer 1 stays on MMVQ (types 19/19/17)
+chunk prestage: 1.50 GiB device region
+ds4_moe: run_chunk: layer 2 stays on MMVQ (types 19/19/16)
+prompt 19/19peer: device 1 holds 1876 experts (19.00 of a 19.00 GiB budget), none in the arena, read from the model file in 15.0 s; the split leaves 1838 of card 0's 1838 resident experts to card 0
+
+VRAM after the prompt: 15.93 GiB free -> 15.43 GiB of expert slots: 1838 experts in VRAM (27.5 s)
+prompt: 19 tokens in 6.28 s = 3.0 tok/s (experts 0 hit / 0 cpu / 4560 pcie / 2450 file)
+prompt split: dense 0.8 s, experts 5.2 s (file wait 14.6 s), logits 0.0 s
+decode step ms/token: begin 1.86 predict 0.00 attn_router 34.50 tier 88.71 finish 2.99 spec 0.00 (64 steps)
+decode step ms/token: begin 2.15 predict 0.00 attn_router 32.70 tier 80.00 finish 2.90 spec 0.00 (128 steps)
+decode: 160 tokens in 18.19 s = 8.74 tok/s; experts 17237 hit / 9774 cpu / 0 pcie / 622 file (63.8% VRAM hits), cpu 3707 ms, file 3460 ms; spec reads 0 issued / 0 used; prefetch 0 issued / 0 outside the arena / 0 used
+peer: device 1 holds 1876 experts, computed 11149 decode rows
+peer adapt: 2044 experts admitted, 0 waits on a landing copy

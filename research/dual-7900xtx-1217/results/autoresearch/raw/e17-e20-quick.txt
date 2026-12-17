@@ -1,0 +1,12 @@
+q0 QUICK gen=21.40/20.40 short=19.0/28.1/28.9
+   VRAM: 17.00 GiB free after the dense half -> 16.50 GiB of expert slots (margin 0.50) |  begin 1.69 predict 0.00 attn_router 20.98 tier 25.32 finish 1.26 spec 0.00 (384 steps)
+q1 QUICK gen=21.60/20.30 short=18.3/27.8/28.9
+   VRAM: 17.00 GiB free after the dense half -> 16.50 GiB of expert slots (margin 0.50) |  begin 1.84 predict 0.00 attn_router 20.79 tier 25.23 finish 1.25 spec 0.00 (384 steps)
+q2 QUICK gen=21.20/20.10 short=18.7/27.8/28.0
+   VRAM: 17.00 GiB free after the dense half -> 16.50 GiB of expert slots (margin 0.50) |  begin 1.88 predict 0.00 attn_router 21.10 tier 25.78 finish 1.28 spec 0.00 (384 steps)
+q3 QUICK gen=21.50/20.20 short=18.5/26.8/29.5
+   VRAM: 17.00 GiB free after the dense half -> 16.50 GiB of expert slots (margin 0.50) |  begin 1.75 predict 0.00 attn_router 20.94 tier 28.00 finish 1.28 spec 0.00 (384 steps)
+q4 QUICK gen=21.50/20.30 short=18.3/28.8/28.1
+   VRAM: 17.16 GiB free after the dense half -> 16.66 GiB of expert slots (margin 0.50) |  begin 1.81 predict 0.00 attn_router 20.93 tier 25.47 finish 1.27 spec 0.00 (384 steps)
+
+[exited with code 0]

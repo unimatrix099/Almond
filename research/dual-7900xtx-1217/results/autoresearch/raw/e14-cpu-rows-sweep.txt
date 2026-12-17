@@ -1,0 +1,25 @@
+e14-cpurows0 Q4K 1189tok@59/28.6s 4321tok@192/24.6s 4546tok@199/24.6s 1098tok@76/15.5s
+serve: prompt phases: 1189 new = 1189 batch (20.04 s: dense 3.05, experts 16.70, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+serve: prompt phases: 4321 new = 4321 batch (22.52 s: dense 5.44, experts 16.66, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+serve: prompt phases: 4546 new = 4546 batch (22.89 s: dense 5.52, experts 16.94, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+serve: prompt phases: 1098 new = 1098 batch (14.39 s: dense 1.81, experts 12.52, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+e14-cpurows16 Q4K 1189tok@140/17.0s 4321tok@270/18.1s 4546tok@277/18.1s 1098tok@126/9.8s
+chunk cpu: n=1189, per layer 168 of 282 touched experts on the CPU (12.3% of the rows); pool 5699 ms, plan 25 ms, the card waited 2659 ms
+serve: prompt phases: 1189 new = 1189 batch (8.51 s: dense 1.76, experts 6.46, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=2785, per layer 136 of 325 touched experts on the CPU (3.8% of the rows); pool 5027 ms, plan 3 ms, the card waited 1773 ms
+serve: prompt phases: 4321 new = 4321 batch (16.01 s: dense 5.34, experts 10.24, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=3010, per layer 135 of 322 touched experts on the CPU (3.5% of the rows); pool 4887 ms, plan 3 ms, the card waited 1741 ms
+serve: prompt phases: 4546 new = 4546 batch (16.43 s: dense 5.52, experts 10.56, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=1098, per layer 158 of 276 touched experts on the CPU (12.2% of the rows); pool 5286 ms, plan 2 ms, the card waited 2079 ms
+serve: prompt phases: 1098 new = 1098 batch (8.71 s: dense 1.91, experts 6.75, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+e14-cpurows48 Q4K 1189tok@76/24.1s 4321tok@212/22.5s 4546tok@230/21.5s 1098tok@85/14.0s
+chunk cpu: n=1189, per layer 210 of 281 touched experts on the CPU (29.1% of the rows); pool 11547 ms, plan 141 ms, the card waited 8034 ms
+serve: prompt phases: 1189 new = 1189 batch (15.56 s: dense 1.58, experts 13.80, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=2785, per layer 196 of 325 touched experts on the CPU (12.1% of the rows); pool 13985 ms, plan 101 ms, the card waited 8913 ms
+serve: prompt phases: 4321 new = 4321 batch (20.42 s: dense 5.64, experts 14.54, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=3010, per layer 193 of 323 touched experts on the CPU (10.9% of the rows); pool 13276 ms, plan 4 ms, the card waited 8219 ms
+serve: prompt phases: 4546 new = 4546 batch (19.79 s: dense 5.71, experts 13.82, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+chunk cpu: n=1098, per layer 198 of 276 touched experts on the CPU (29.1% of the rows); pool 10800 ms, plan 3 ms, the card waited 6401 ms
+serve: prompt phases: 1098 new = 1098 batch (12.90 s: dense 1.85, experts 11.02, logits 0.00) + DSpark tail 0 as passes (cache open 0.00 s, seed 0.00 s)
+
+[exited with code 0]

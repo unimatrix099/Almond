@@ -1,0 +1,23 @@
+== settle 2026-12-17T06:31:43+00:00
+gen pass 1: pp    21 tok @   25.7 t/s | tg 256 tok @  8.59 t/s
+gen pass 1: pp    20 tok @   12.0 t/s | tg 256 tok @  7.91 t/s
+gen pass 1: pp    30 tok @   14.7 t/s | tg 256 tok @  8.04 t/s
+gen pass 2: pp    21 tok @   24.7 t/s | tg 256 tok @  8.86 t/s
+gen pass 2: pp    20 tok @   24.0 t/s | tg 256 tok @  8.81 t/s
+gen pass 2: pp    30 tok @   25.3 t/s | tg 256 tok @  9.56 t/s
+gen pass 3: pp    21 tok @   26.7 t/s | tg 256 tok @  9.76 t/s
+gen pass 3: pp    20 tok @   25.3 t/s | tg 256 tok @  9.10 t/s
+gen pass 3: pp    30 tok @   28.4 t/s | tg 256 tok @  9.57 t/s
+gen pass 4: pp    21 tok @   27.5 t/s | tg 256 tok @  9.39 t/s
+gen pass 4: pp    20 tok @   25.2 t/s | tg 256 tok @  9.08 t/s
+gen pass 4: pp    30 tok @   28.0 t/s | tg 256 tok @  9.03 t/s
+prefill ~1000 words rep 1: pp   763 tok @   51.7 t/s | tg  16 tok @  5.77 t/s
+prefill ~1000 words rep 2: pp   764 tok @   59.7 t/s | tg  16 tok @  9.17 t/s
+prefill ~4000 words rep 1: pp  3013 tok @  133.4 t/s | tg  16 tok @  8.67 t/s
+prefill ~4000 words rep 2: pp  3013 tok @  140.3 t/s | tg  16 tok @  9.97 t/s
+prefill ~8000 words rep 1: pp  6013 tok @  160.3 t/s | tg  16 tok @  9.70 t/s
+prefill ~8000 words rep 2: pp  6013 tok @  164.4 t/s | tg  16 tok @ 10.02 t/s
+prefill ~16000 words rep 1: pp 12014 tok @  168.1 t/s | tg  16 tok @ 10.14 t/s
+prefill ~16000 words rep 2: pp 12014 tok @  170.4 t/s | tg  16 tok @  8.95 t/s
+
+[exited with code 0]

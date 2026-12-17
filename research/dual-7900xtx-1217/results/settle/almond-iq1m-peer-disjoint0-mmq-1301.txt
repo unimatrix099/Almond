@@ -1,0 +1,25 @@
+    "ALMOND_PEER_DISJOINT": "0",
+READY
+== settle 2026-12-17T13:01:38+00:00
+gen pass 1: pp    21 tok @    8.1 t/s | tg 256 tok @ 12.20 t/s
+gen pass 1: pp    20 tok @    7.0 t/s | tg 256 tok @ 12.50 t/s
+gen pass 1: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.30 t/s
+gen pass 2: pp    21 tok @    7.6 t/s | tg 256 tok @ 12.30 t/s
+gen pass 2: pp    20 tok @    6.7 t/s | tg 256 tok @ 12.80 t/s
+gen pass 2: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.40 t/s
+gen pass 3: pp    21 tok @    7.7 t/s | tg 256 tok @ 12.40 t/s
+gen pass 3: pp    20 tok @    6.9 t/s | tg 256 tok @ 12.60 t/s
+gen pass 3: pp    26 tok @    7.1 t/s | tg 256 tok @ 12.60 t/s
+gen pass 4: pp    21 tok @    7.6 t/s | tg 256 tok @ 12.40 t/s
+gen pass 4: pp    20 tok @    7.1 t/s | tg 256 tok @ 13.00 t/s
+gen pass 4: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.50 t/s
+prefill ~1000 words rep 1: pp   763 tok @   87.5 t/s | tg  16 tok @  9.40 t/s
+prefill ~1000 words rep 2: pp   764 tok @  100.1 t/s | tg  16 tok @ 15.70 t/s
+prefill ~4000 words rep 1: pp  3013 tok @  163.4 t/s | tg  16 tok @ 15.10 t/s
+prefill ~4000 words rep 2: pp  3013 tok @  196.2 t/s | tg  16 tok @ 15.60 t/s
+prefill ~8000 words rep 1: pp  6013 tok @  340.8 t/s | tg  16 tok @ 18.30 t/s
+prefill ~8000 words rep 2: pp  6013 tok @  348.5 t/s | tg  16 tok @ 16.20 t/s
+prefill ~16000 words rep 1: pp 12014 tok @  434.4 t/s | tg  16 tok @ 17.00 t/s
+prefill ~16000 words rep 2: pp 12014 tok @  441.6 t/s | tg  16 tok @ 17.60 t/s
+
+[exited with code 0]

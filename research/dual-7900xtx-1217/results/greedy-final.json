@@ -1,0 +1,34 @@
+[
+ {
+  "prompt": "What is the capital of Australia? Answer in one sentence.",
+  "text": "The capital of Australia is Canberra."
+ },
+ {
+  "prompt": "Compute 17*23 and show the steps briefly.",
+  "text": "17 × 23 = 17 × (20 + 3) = 340 + 51 = 391."
+ },
+ {
+  "prompt": "Explain how a B-tree insertion works, step by step, with a small example.",
+  "text": "# B-Tree Insertion, Step by Step\n\nA B-tree is a self-balancing search tree where every node stores **multiple keys** and has **multiple children**. The key rule that makes insertion interesting is the **maximum capacity** of a node: if a node ever holds more than `2t − 1` keys (where `t` is the minimum degree), it must be **split**.\n\nLet's use a small example with **minimum degree t = 2**, so:\n- Every node holds at most `2t − 1 = 3` keys.\n- Every"
+ },
+ {
+  "prompt": "Write a Python function that returns the n-th Fibonacci number iteratively.",
+  "text": "Here's a Python function that returns the n-th Fibonacci number iteratively:\n\n```python\ndef fibonacci(n):\n    \"\"\"\n    Return the n-th Fibonacci number iteratively.\n    \n    Args:\n        n: The index of the Fibonacci number to return (0-indexed).\n           F(0) = 0, F(1) = 1, F(2) = 1, F(3) = 2, ...\n    \n    Returns:\n        The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    \"\"\"\n    if n < 0"
+ },
+ {
+  "prompt": "List the planets of the solar system in order from the Sun.",
+  "text": "Here are the planets of the solar system in order from the Sun:\n\n1. Mercury\n2. Venus\n3. Earth\n4. Mars\n5. Jupiter\n6. Saturn\n7. Uranus\n8. Neptune\n\n(Note: Pluto is no longer classified as a planet; it is considered a dwarf planet.)"
+ },
+ {
+  "prompt": "Translate to French: 'The weather is nice today, let's go for a walk.'",
+  "text": "Il fait beau aujourd'hui, allons nous promener."
+ },
+ {
+  "prompt": "What causes the seasons on Earth? Two sentences.",
+  "text": "Earth's seasons are caused by the tilt of its rotational axis (about 23.5 degrees) relative to its orbit around the Sun, which makes each hemisphere receive varying amounts of direct sunlight throughout the year. This axial tilt, combined with Earth's orbit, causes the Sun's apparent height in the sky and the length of daylight to change over the course of a year, producing summer and winter."
+ },
+ {
+  "prompt": "Write a haiku about a lighthouse.",
+  "text": "A tall tower stands,\nSweeping light across the waves—\nGuide for ships at sea."
+ }
+]

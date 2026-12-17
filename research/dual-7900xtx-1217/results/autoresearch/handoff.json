@@ -1,0 +1,4 @@
+{"subcommand":"classic","status":"PLATEAU","iterations":20,"kept":[5,7,8,10,12,13,14],"verdict":"STABLE","errors":0,
+ "baseline_real_text":{"gen":12.6,"short":6.8,"pp1k":53,"pp4k":187,"pp17k":292},
+ "final_real_text":{"gen":20.6,"short":19.6,"pp1k":128,"pp4k":271,"pp17k":396},
+ "config":"/workspace/almond-src/Almond/local/ds41-iq1m.json","branch":"autoresearch/261217-almond-speed"}

@@ -1,0 +1,23 @@
+iter	label	gen	short	pp764	pp3k	pp12k	score	status	note
+0	baseline	12.45	6.8	126	253	510	1.0000	baseline	median gen of 2 runs (12.7, 12.1)
+1	thp-arena	12.70	6.8	121	244	506	0.9916	discard	THP allocated (52604 faults) but per-prompt gen identical to baseline
+2	threads12	12.30	7.2	124	254	510	0.9949	discard	neutral
+3	hip-spin	12.70	-	-	-	-	-	discard	quick: 13.0/12.4 vs 13.1/12.1, neutral
+4	no-batch-keep	12.70	-	-	-	-	-	discard	quick: 13.0/12.4, neutral (segmented cache not the cause)
+5	vram-bg-off	20.00	7.8	127	251	498	1.2621	keep	ALMOND_VRAM_BG=0: finish 19->3 ms; greedy 8/8 sane
+6	vram-bg-win1	14.50	-	-	-	-	-	discard	quick 14.5/13.9: promotions still block (finish 17 ms)
+7	peer-gib-22	21.60	8.5	125	251	503	1.3131	keep	ALMOND_PEER_GIB 19->22
+8	pass-misses-on-cpu	20.80	20.0	124	242	500	1.2634	keep	ALMOND_TIER_BATCH_PCIE=0: short prompts 8.5->20 tok/s (0.5 s vs 2.5 s); gen -3% (fewer promotions); kept for latency, outside score
+9	batch-keep-4096	20.50	19.7	125	181	503	1.0858	discard	4K prompt runs in 512-col chunks (181 tok/s) though wall 23.1 vs ~25.7 s; seed fix preferred
+10	seed-unlocked-copy	20.80	20.8	124	253	508	1.2927	keep	code: seed/reclaim copy pinned buf directly, 16 readers: seed 9.2->7.55 s (wall 16K 41.1->39.1)
+11	seed-buffered	20.60	18.6	124	251	504	1.2816	discard	page cache cannot hold the 16 GiB head (seed 7.5 s same); left opt-in
+12	lend-adapt-keep8192	20.20	19.8	169	418	500	1.6366	keep	code: loan sized to the batch width; 4K wall 23.6->11.3 s, 1K 9.0->7.0 s
+13	lend-any-size	20.90	18.9	117	419	735	1.6671	keep	BATCH_KEEP unlimited: 16K 500->735 tok/s, wall 38->24.4 s (synthetic text)
+14	chunk-cpu-share-auto	21.10	20.2	145	288	401	1.3896	keep	code: few-row experts of a prompt chunk on the CPU pool (auto balance); REAL TEXT from here: baseline real = gen 12.6 short 6.8 pp 53/187/292 walls 27.6/29.1/65.8 -> 9.3/17.1/46.6; PPL 7.189->7.198 (1k) 7.751->7.725 (4k)
+15	lend-stage-1024	-	-	-	-	-	-	discard	Q4K: experts 9.0-9.2 vs 9.4-9.7 at 4K, 7.3 vs 6.6 at 1K: neutral
+16	partial-reclaim	-	-	-	-	-	-	discard	first prompt 11.9 s (vs 16-43) but later prompts slower (experts 14 s vs 9.4 at 4K); reverted
+17	thp-retest	21.6/20.3	-	-	-	-	-	discard	quick, control 21.4/20.4
+18	tier-graph	21.2/20.1	-	-	-	-	-	discard	quick
+19	iq-prefetch-4096	21.5/20.2	-	-	-	-	-	discard	quick
+20	ctx-65536	21.5/20.3	-	-	-	-	-	discard	quick; frees only 0.16 GiB
+final	installed-config	20.60	19.6	128	271	396	1.3303	verify	local/ds41-iq1m.json; greedy 8/8 correct, 4/8 identical to llama.cpp

@@ -1,0 +1,32 @@
+READY
+== settle 2026-12-17T13:12:35+00:00
+gen pass 1: pp    21 tok @    8.1 t/s | tg 256 tok @ 12.30 t/s
+gen pass 1: pp    20 tok @    7.0 t/s | tg 256 tok @ 12.50 t/s
+gen pass 1: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.30 t/s
+gen pass 2: pp    21 tok @    7.6 t/s | tg 256 tok @ 12.30 t/s
+gen pass 2: pp    20 tok @    6.7 t/s | tg 256 tok @ 12.70 t/s
+gen pass 2: pp    26 tok @    7.4 t/s | tg 256 tok @ 12.50 t/s
+gen pass 3: pp    21 tok @    7.9 t/s | tg 256 tok @ 12.80 t/s
+gen pass 3: pp    20 tok @    7.0 t/s | tg 256 tok @ 13.20 t/s
+gen pass 3: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.20 t/s
+gen pass 4: pp    21 tok @    7.4 t/s | tg 256 tok @ 10.30 t/s
+gen pass 4: pp    20 tok @    5.4 t/s | tg 256 tok @ 11.00 t/s
+gen pass 4: pp    26 tok @    7.3 t/s | tg 256 tok @ 12.20 t/s
+prefill ~1000 words rep 1: pp   763 tok @   24.5 t/s | tg  16 tok @  7.30 t/s
+prefill ~1000 words rep 2: pp   764 tok @   32.3 t/s | tg  16 tok @ 13.00 t/s
+prefill ~4000 words rep 1: pp  3013 tok @  169.6 t/s | tg  16 tok @  7.30 t/s
+prefill ~4000 words rep 2: pp  3013 tok @  181.0 t/s | tg  16 tok @ 12.50 t/s
+prefill ~8000 words rep 1: pp  6013 tok @  332.7 t/s | tg  16 tok @ 13.50 t/s
+prefill ~8000 words rep 2: pp  6013 tok @  343.1 t/s | tg  16 tok @ 15.60 t/s
+prefill ~16000 words rep 1: pp 12014 tok @  351.2 t/s | tg  16 tok @ 18.00 t/s
+prefill ~16000 words rep 2: pp 12014 tok @  358.3 t/s | tg  16 tok @ 17.00 t/s
+serve: prompt 763 tokens (0 reused, exact passes) in 31.09 s = 24.5 tok/s (experts 140591 hit / 0 cpu / 25500 pcie / 22 file)
+serve: prompt 764 tokens (0 reused, exact passes) in 23.63 s = 32.3 tok/s (experts 144406 hit / 0 cpu / 15882 pcie / 8 file)
+serve: prompt 3013 tokens (0 reused, batch) in 17.77 s = 169.6 tok/s (experts 0 hit / 0 cpu / 723120 pcie / 1380 file)
+serve: prompt 3013 tokens (0 reused, batch) in 16.65 s = 181.0 tok/s (experts 0 hit / 0 cpu / 723120 pcie / 1314 file)
+serve: prompt 6013 tokens (0 reused, batch) in 18.07 s = 332.7 tok/s (experts 0 hit / 0 cpu / 1074480 pcie / 1325 file)
+serve: prompt 6013 tokens (0 reused, batch) in 17.52 s = 343.1 tok/s (experts 0 hit / 0 cpu / 1074480 pcie / 1294 file)
+serve: prompt 12014 tokens (0 reused, batch) in 34.21 s = 351.2 tok/s (experts 0 hit / 0 cpu / 1777440 pcie / 2194 file)
+serve: prompt 12014 tokens (0 reused, batch) in 33.53 s = 358.3 tok/s (experts 0 hit / 0 cpu / 1777440 pcie / 2163 file)
+
+[exited with code 0]

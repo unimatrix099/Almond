@@ -1,0 +1,34 @@
+[
+ {
+  "prompt": "What is the capital of Australia? Answer in one sentence.",
+  "text": "The capital of Australia is Canberra."
+ },
+ {
+  "prompt": "Compute 17*23 and show the steps briefly.",
+  "text": "17 × 23 = 17 × (20 + 3) = 340 + 51 = 391."
+ },
+ {
+  "prompt": "Explain how a B-tree insertion works, step by step, with a small example.",
+  "text": "# B-Tree Insertion, Step by Step\n\nA B-tree is a self-balancing search tree where every node holds **multiple keys** and has **multiple children**. The key rule that makes insertion interesting is the **split**: when a node overflows, it breaks in half and pushes its middle key up to the parent.\n\n## The rules (using a minimum degree `t`)\n\nLet `t` be the minimum degree (e.g., `t = 2` gives a **2-3-4 tree**). Then:\n\n- Every node holds at most `2t −"
+ },
+ {
+  "prompt": "Write a Python function that returns the n-th Fibonacci number iteratively.",
+  "text": "Here's a Python function that returns the n-th Fibonacci number iteratively:\n\n```python\ndef fibonacci(n):\n    \"\"\"\n    Return the n-th Fibonacci number iteratively.\n    \n    Args:\n        n (int): The index of the Fibonacci number to return (0-indexed).\n    \n    Returns:\n        int: The n-th Fibonacci number.\n    \n    Raises:\n        ValueError: If n is negative.\n    \"\"\"\n    if n < 0:\n        raise ValueError(\"n must be a non-negative integer\")\n    \n    if n == 0:\n        return 0\n    if n =="
+ },
+ {
+  "prompt": "List the planets of the solar system in order from the Sun.",
+  "text": "Here are the planets of the solar system in order from the Sun:\n\n1. **Mercury**\n2. **Venus**\n3. **Earth**\n4. **Mars**\n5. **Jupiter**\n6. **Saturn**\n7. **Uranus**\n8. **Neptune**\n\n(Note: Pluto is no longer classified as a planet; it is considered a dwarf planet.)"
+ },
+ {
+  "prompt": "Translate to French: 'The weather is nice today, let's go for a walk.'",
+  "text": "Il fait beau aujourd'hui, allons nous promener."
+ },
+ {
+  "prompt": "What causes the seasons on Earth? Two sentences.",
+  "text": "Earth's seasons are caused by the tilt of its rotational axis (about 23.5 degrees) relative to its orbit around the Sun, which makes each hemisphere receive more direct sunlight for half the year. This axial tilt, combined with Earth's revolution around the Sun, causes the varying angles of sunlight and day lengths that produce seasonal temperature changes."
+ },
+ {
+  "prompt": "Write a haiku about a lighthouse.",
+  "text": "Tall beacon of stone,\nSweeps the dark waves with its light—\nSailors find their way."
+ }
+]

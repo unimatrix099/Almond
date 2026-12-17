@@ -1,0 +1,2 @@
+baseline1 gen=12.53 (12.7/12.8/12.1) short=6.8 pp764=125 pp3k=254 pp12k=510 score=1.1391
+baseline2 gen=12.07 (11.3/12.8/12.1) short=6.8 pp764=127 pp3k=253 pp12k=509 score=1.1165
