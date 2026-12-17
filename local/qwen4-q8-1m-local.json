@@ -28,7 +28,9 @@
     "400",
     "--vision",
     "--peer-device",
-    "1"
+    "1",
+    "--peer-prefill-rows",
+    "0"
   ],
   "env": {
     "ALMOND_HIPBLASLT_TUNING": "local/hipblaslt/gfx1100-qwen4-hipblaslt-100500-local.txt",
