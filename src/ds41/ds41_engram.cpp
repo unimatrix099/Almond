@@ -158,6 +158,29 @@ void ds41_dequant_iq4_nl_row(const uint8_t * w, int64_t dim, float * o) {
     }
 }
 
+// ggml's block_q5_K: d, dmin (binary16), scales[12] (6-bit packed), qh[32], qs[128]; dequantize_row_q5_K order.
+static inline void q5k_scale_min(int j, const uint8_t * q, uint8_t & d, uint8_t & m) {
+    if (j < 4) { d = q[j] & 63; m = q[j + 4] & 63; }
+    else { d = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4); m = (q[j + 4] >> 4) | ((q[j] >> 6) << 4); }
+}
+void ds41_dequant_q5_k_row(const uint8_t * w, int64_t dim, float * o) {
+    for (int64_t blk = 0; blk < dim / 256; ++blk) {
+        const uint8_t * b = w + blk * 176;
+        const float d = h16_to_f32((uint16_t)((uint16_t)b[0] | ((uint16_t)b[1] << 8)));
+        const float mn = h16_to_f32((uint16_t)((uint16_t)b[2] | ((uint16_t)b[3] << 8)));
+        const uint8_t * sc = b + 4, * qh = b + 16, * ql = b + 48;
+        float * y = o + blk * 256;
+        int is = 0; uint8_t u1 = 1, u2 = 2, s, m;
+        for (int j = 0; j < 256; j += 64) {
+            q5k_scale_min(is + 0, sc, s, m); const float d1 = d * s, m1 = mn * m;
+            q5k_scale_min(is + 1, sc, s, m); const float d2 = d * s, m2 = mn * m;
+            for (int l = 0; l < 32; ++l) *y++ = d1 * ((ql[l] & 0xF) + (qh[l] & u1 ? 16 : 0)) - m1;
+            for (int l = 0; l < 32; ++l) *y++ = d2 * ((ql[l] >> 4) + (qh[l] & u2 ? 16 : 0)) - m2;
+            ql += 32; is += 2; u1 <<= 2; u2 <<= 2;
+        }
+    }
+}
+
 // ---- raw block-device reads for a fragmented table file ----------------------------------------------------------
 // ntfs3 serves random reads into a heavily fragmented file badly (measured: a 101 GB table in 62,112 extents, written
 // onto a 99%-full NVMe, 9K random 4 KiB reads/s vs 304K/s for a 1,226-extent file on the same partition).  When a
@@ -360,7 +383,7 @@ bool Ds41Engram::open(const Ds41Geometry & g, const std::vector<std::string> & d
 // same counts), only quantized - bench_ds41_engram --cmp-to measures what that costs.
 bool Ds41Engram::open_gguf(const Ds41Geometry & g, const std::vector<std::string> & paths, std::string & err) {
     int z = 0, sampled = 0;
-    enum : uint32_t { kIq4Nl = 20 };   // GGML_TYPE_IQ4_NL, the id gguf_reader.hpp's own ggml_type_name knows
+    enum : uint32_t { kIq4Nl = 20, kQ5K = 13 };   // GGML_TYPE_IQ4_NL, the id gguf_reader.hpp's own ggml_type_name knows
     std::string path;
     for (const auto & p : paths) {
         if (p.size() > 5 && p.compare(p.size() - 5, 5, ".gguf") == 0 && exists(p)) { path = p; break; }
@@ -391,8 +414,8 @@ bool Ds41Engram::open_gguf(const Ds41Geometry & g, const std::vector<std::string
             }
         }
         if (!t) { err = "engram: " + name + " not in " + path; return false; }
-        if (t->type != kIq4Nl) {
-            err = "engram: " + name + " is " + ggml_type_name(t->type) + "; a GGUF table is read as iq4_nl";
+        if (t->type != kIq4Nl && !(t->type == kQ5K && dim_ % 256 == 0)) {
+            err = "engram: " + name + " is " + ggml_type_name(t->type) + "; a GGUF table is read as iq4_nl or q5_K";
             return false;
         }
         const int64_t rows = g.engram_rows[(size_t) e];
@@ -408,7 +431,9 @@ bool Ds41Engram::open_gguf(const Ds41Geometry & g, const std::vector<std::string
         T.fd_w = ::open(sh.path().c_str(), O_RDONLY);
         if (T.fd_w < 0) { err = "engram: cannot open " + sh.path(); return false; }
         ::posix_fadvise(T.fd_w, 0, 0, POSIX_FADV_RANDOM);
-        T.rb = (uint32_t) (dim_ / 32 * 18);   // ggml_row_size(iq4_nl, dim): 18 bytes per 32 values
+        T.q5k = t->type == kQ5K;
+        T.rb = T.q5k ? (uint32_t) (dim_ / 256 * 176)   // ggml_row_size(q5_K, dim)
+                     : (uint32_t) (dim_ / 32 * 18);   // ggml_row_size(iq4_nl, dim): 18 bytes per 32 values
         T.off_w = sh.data_start() + t->offset + row0 * T.rb;
         T.rows = rows;
         T.sb = 0;
@@ -489,7 +514,7 @@ bool Ds41Engram::rows_reference(int64_t pos0, int n, std::vector<std::vector<flo
             }
             bytes.fetch_add((uint64_t) (T.rb + T.sb));
             float * o = &out[(size_t) e][(size_t) ((j % (n * cols_)) * dim_)];
-            if (T.iq4) ds41_dequant_iq4_nl_row(w, dim_, o); else dequant_fp8_row(w, s, dim_, o);
+            if (T.q5k) ds41_dequant_q5_k_row(w, dim_, o); else if (T.iq4) ds41_dequant_iq4_nl_row(w, dim_, o); else dequant_fp8_row(w, s, dim_, o);
         }
     };
     parallel(total, fn);
@@ -585,7 +610,7 @@ std::shared_ptr<Ds41Engram::Batch> Ds41Engram::start(int64_t pos0, int n, std::v
                 const uint8_t * w = &cache_pool_[(size_t) it->second * cache_stride_];
                 const uint8_t * sc = w + T.rb;
                 float * o0 = oe + (size_t) (uint32_t) pk[rb[k]] * (size_t) dim;
-                if (T.iq4) ds41_dequant_iq4_nl_row(w, dim, o0); else dequant_fp8_row(w, sc, dim, o0);
+                if (T.q5k) ds41_dequant_q5_k_row(w, dim, o0); else if (T.iq4) ds41_dequant_iq4_nl_row(w, dim, o0); else dequant_fp8_row(w, sc, dim, o0);
                 for (uint32_t p = rb[k] + 1; p < rb[k + 1]; ++p)
                     std::memcpy(oe + (size_t) (uint32_t) pk[p] * (size_t) dim, o0, (size_t) dim * sizeof(float));
             }
@@ -644,7 +669,7 @@ std::shared_ptr<Ds41Engram::Batch> Ds41Engram::start(int64_t pos0, int n, std::v
                     }
                     const uint32_t p0 = rb[uu];
                     float * o0 = oe + (size_t) (uint32_t) pk[p0] * (size_t) dim;   // dequantize straight into the first slot
-                    if (T.iq4) ds41_dequant_iq4_nl_row(w, dim, o0); else dequant_fp8_row(w, s, dim, o0);
+                    if (T.q5k) ds41_dequant_q5_k_row(w, dim, o0); else if (T.iq4) ds41_dequant_iq4_nl_row(w, dim, o0); else dequant_fp8_row(w, s, dim, o0);
                     for (uint32_t p = p0 + 1; p < rb[uu + 1]; ++p)               // ... and share it with the row's other slots
                         std::memcpy(oe + (size_t) (uint32_t) pk[p] * (size_t) dim, o0, (size_t) dim * sizeof(float));
                 }

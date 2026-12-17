@@ -143,6 +143,7 @@ bool supported(int t) {
 #ifdef ALMOND_ORCA_Q4KS_MMQ
         case GGML_TYPE_Q5_0:   // #296 (Q4_K and Q5_1: ALMOND_MMQ_KQUANTS)
 #endif
+        case GGML_TYPE_IQ1_S:   // local: Unsloth UD-IQ1_M/IQ2_XXS expert gate/up/down (ggml has the MMQ case)
         case GGML_TYPE_IQ2_XXS: case GGML_TYPE_IQ2_XS: case GGML_TYPE_IQ2_S:
         case GGML_TYPE_IQ3_XXS: case GGML_TYPE_IQ3_S: case GGML_TYPE_IQ4_NL: case GGML_TYPE_IQ4_XS:
         case GGML_TYPE_Q8_0:   // the draft layer's dense matrices (E-9)
@@ -269,6 +270,7 @@ void Context::run(const Product& p, void* stream) {
         case GGML_TYPE_IQ4_XS: ALMOND_MMQ_CASE(GGML_TYPE_IQ4_XS); break;
         case GGML_TYPE_Q8_0: ALMOND_MMQ_CASE(GGML_TYPE_Q8_0); break;
         case GGML_TYPE_IQ1_M: ALMOND_MMQ_CASE(GGML_TYPE_IQ1_M); break;
+        case GGML_TYPE_IQ1_S: ALMOND_MMQ_CASE(GGML_TYPE_IQ1_S); break;
 #ifdef ALMOND_MMQ_KQUANTS
         case GGML_TYPE_Q4_K: ALMOND_MMQ_CASE(GGML_TYPE_Q4_K); break;
         case GGML_TYPE_Q5_K: ALMOND_MMQ_CASE(GGML_TYPE_Q5_K); break;

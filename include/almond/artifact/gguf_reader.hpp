@@ -210,6 +210,10 @@ inline bool block_geometry(uint32_t t, int& elems, int& bytes) {
         elems = 256;
         bytes = 136;
         return true;
+    case 19:   // IQ1_S: d (fp16) + qs[32] + qh[8 x u16]
+        elems = 256;
+        bytes = 50;
+        return true;
     case 29:   // IQ1_M
         elems = 256;
         bytes = 56;
@@ -483,7 +487,10 @@ private:
             if (a->u) align = a->u;
         alignment_ = align;
         data_start_ = (c.pos() + align - 1) / align * align;
-        if (data_start_ > size_) throw std::runtime_error("GGUF: data section starts past EOF");
+        if (data_start_ > size_) {   // a metadata-only first shard (Unsloth splits) may end before the aligned start
+            if (!tensors_.empty()) throw std::runtime_error("GGUF: data section starts past EOF");
+            data_start_ = size_;
+        }
     }
 
     std::string path_;
