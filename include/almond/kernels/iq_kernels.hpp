@@ -69,6 +69,8 @@ bool native_expert_supported3(int gate_type, int up_type, int d_type, int64_t n_
 size_t native_expert_scratch_bytes(int64_t cap_entries, int64_t n_ff);
 /// out[t] = sum_k w[t*K + k] * parts[t*K + k] over rows of H floats, t < n (device pointers; the prompt chunk's mix).
 void weighted_rows_sum(const float* parts, const float* w, int K, int64_t H, int64_t n, float* out, void* stream);
+/// local: host-computed rows (src, [nr x H]) into parts rows idx[r] (the prompt chunk's CPU share)
+void scatter_rows(const float* src, const int32_t* idx, int64_t nr, int64_t H, float* parts, void* stream);
 /// One decode token's top-k mix on the card: out[i] = sum_k w[k] * parts[k * H + i] in double, k in order (== the
 /// tier's host loop bit for bit); w[k] == 0 skips row k.
 void decode_rows_sum(const float* parts, const float* w, int K, int64_t H, float* out, void* stream);

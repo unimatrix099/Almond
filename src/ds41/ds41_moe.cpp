@@ -28,6 +28,7 @@
 #include <mutex>
 #include <array>
 #include <functional>
+#include <future>
 #include <thread>
 #include <utility>
 
@@ -4983,6 +4984,55 @@ static void chunk_check_report(int64_t H, int64_t K, int n, const int32_t* ids,
 // x_dev (run_chunk_xdev, a "wide" call, ALMOND_WIDE_PROMPT; ported from Xolotl's STRATA_WIDE_PROMPT, rb9): the n input
 // rows are already on the card and the sums go to out_dev - no c_x, no c_out, no pinned landing pad, and the MMVQ
 // buffers only when a launch needs them (the MMQ path never does).  Same kernels on the same rows: the classic bits.
+// ---- local: the CPU's share of a prompt chunk (ALMOND_CHUNK_CPU_ROWS=R, 0 = off) --------------------------------
+// On a box whose PCIe link is the prompt's wall (7900 XTX on PCIe 3.0 x8: ~7 GB/s, a chunk streams ~100 GiB of
+// experts), the experts routed by only a few of the chunk's tokens cost a whole blob of DMA for a few rows.  Real
+// text routes very unevenly (1.2K tokens: half of the touched experts have <= 8 rows and carry 7% of the rows), so
+// those experts are computed by the CPU pool out of the RAM arena WHILE the card streams the busy ones: their entries
+// are left out of every class pass (in_pass), and before the weighted sum their rows go up in one copy and are
+// scattered into c_parts - the sum itself is unchanged.
+struct ChunkCpu {
+    bool active = false;
+    std::vector<uint8_t> skip;              // per entry j (token-major): this entry's row comes from the CPU
+    std::vector<int32_t> dstj;              // CPU row r -> entry j
+    float* rows = nullptr;                  // pinned, [rows_cap x H]
+    int64_t rows_cap = 0;
+    void* d_rows = nullptr;
+    void* d_idx = nullptr;
+    int64_t d_cap = 0;
+    std::future<void> fut;
+    std::vector<cpu::ExpertJobMulti> jobs;
+    std::vector<uint8_t> acts;              // quantized activations, kNativeActBytes apart
+    std::vector<int32_t> act_slot;          // (token, act format) -> slot in acts, -1 = not needed
+    double cpu_ms = 0;
+    double p_cpu = 0, p_wait = 0, p_plan = 0;   // prof (ALMOND_CHUNK_CPU_PROF=1), per prompt chunk
+    int64_t p_rows = 0, p_exp = 0, p_touched = 0, p_calls = 0, p_allrows = 0;
+};
+static ChunkCpu g_ccpu;
+
+// before the chunk's weighted sum: wait for the pool, then the CPU rows into their parts rows (on gp.s)
+static void chunk_cpu_join(Ds41MoeImpl& im) {
+    Gpu& gp = *im.gpu;
+    ChunkCpu& cc = g_ccpu;
+    const int64_t H = im.g.n_embd, nr = (int64_t) cc.dstj.size();
+    const double tw = now_ms();
+    cc.fut.get();
+    cc.p_wait += now_ms() - tw;
+    cc.p_cpu += cc.cpu_ms;
+    cc.active = false;
+    if (nr <= 0) return;
+    if (nr > cc.d_cap) {
+        if (cc.d_rows) cudaFree(cc.d_rows);
+        if (cc.d_idx) cudaFree(cc.d_idx);
+        cc.d_cap = std::max<int64_t>(nr, 1024);
+        ck(cudaMalloc(&cc.d_rows, (size_t) cc.d_cap * (size_t) H * 4), "ccpu d_rows");
+        ck(cudaMalloc(&cc.d_idx, sizeof(int32_t) * (size_t) cc.d_cap), "ccpu d_idx");
+    }
+    ck(cudaMemcpyAsync(cc.d_rows, cc.rows, (size_t) nr * (size_t) H * 4, cudaMemcpyHostToDevice, gp.s), "ccpu rows h2d");
+    ck(cudaMemcpyAsync(cc.d_idx, cc.dstj.data(), sizeof(int32_t) * (size_t) nr, cudaMemcpyHostToDevice, gp.s), "ccpu idx h2d");
+    almond::kernels::scatter_rows((const float*) cc.d_rows, (const int32_t*) cc.d_idx, nr, H, (float*) gp.c_parts, gp.s);
+}
+
 bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, const float* w, const float* x_host,
                    float* out, void* out_dev = nullptr, int cf = -1, bool first_pass = true, bool last_pass = true,
                    const float* x_dev = nullptr) {
@@ -4996,7 +5046,9 @@ bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
     const int64_t CI = cf >= 0 ? cf : layer;          // the format class this pass computes
     const int64_t BL = im.bl[(size_t) CI];
     const almond::kernels::NativeExpertLayout& GL = gp.gll[(size_t) CI];
-    auto in_pass = [&](int64_t j) { return cf < 0 || im.g.cls(layer, ids[j]) == cf; };
+    auto in_pass = [&](int64_t j) {   // local: an entry the CPU share computes is in no pass
+        return (cf < 0 || im.g.cls(layer, ids[j]) == cf) && !(g_ccpu.active && g_ccpu.skip[(size_t) j]);
+    };
     const double t0 = now_ms();
     Ds41MoeStats st;
 
@@ -5385,6 +5437,7 @@ bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
         int nr = 0;
         for (int64_t j = 0; j < NE; ++j) {
             const int32_t e = ids[j];
+            if (g_ccpu.active && g_ccpu.skip[(size_t) j]) continue;   // local: the CPU share's experts are not streamed
             if (routed[(size_t) e] || !gp.arena.ptr(layer, e)) continue;
             if (gp.cache && !im.cfg.no_cache && gp.cache->slot_of(layer, e) >= 0) continue;
             routed[(size_t) e] = 1;
@@ -5612,6 +5665,7 @@ bool gpu_run_chunk(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
         im.st.add(st);
         return true;
     }
+    if (g_ccpu.active) chunk_cpu_join(im);   // local: the CPU share's rows into c_parts, before the check and the sum
     if (chk) {   // every class pass has written its parts: the check, once
         chk_done = 1;
         ck(cudaStreamSynchronize(gp.s), "chunk check sync");
@@ -5707,11 +5761,160 @@ void chunk_pstage_next(Ds41MoeImpl& im, int64_t layer, int n) {
     chunk_pstage_issue(im, nl);
 }
 
+// local: choose the CPU share of this chunk call and start it (see ChunkCpu).  Returns with g_ccpu.active set when
+// at least one expert went to the pool; gpu_run_chunk's last pass joins it.
+static void chunk_cpu_plan(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, const float* x) {
+    static const int R = std::getenv("ALMOND_CHUNK_CPU_ROWS") ? std::atoi(std::getenv("ALMOND_CHUNK_CPU_ROWS")) : 0;
+    static const int nmin = std::getenv("ALMOND_CHUNK_CPU_MIN") ? std::atoi(std::getenv("ALMOND_CHUNK_CPU_MIN")) : 64;
+    static const int64_t maxrows = std::getenv("ALMOND_CHUNK_CPU_MAXROWS") ? std::atoll(std::getenv("ALMOND_CHUNK_CPU_MAXROWS")) : 1000000;
+    static const bool prof = std::getenv("ALMOND_CHUNK_CPU_PROF") != nullptr;
+    ChunkCpu& cc = g_ccpu;
+    cc.active = false;
+    // R < 0 = AUTO: per layer, the experts with the fewest rows go to the pool for as long as the pool's estimated
+    // time (rows x the measured ms a row) stays under the card's (the bytes it still has to stream / the link's rate)
+    static const double link_gibs = std::getenv("ALMOND_CHUNK_CPU_GIBS") ? std::atof(std::getenv("ALMOND_CHUNK_CPU_GIBS")) : 5.9;
+    static double row_ms = std::getenv("ALMOND_CHUNK_CPU_ROWMS") ? std::atof(std::getenv("ALMOND_CHUNK_CPU_ROWMS")) : 0.18;
+    if (cc.cpu_ms > 0 && !cc.dstj.empty() && !std::getenv("ALMOND_CHUNK_CPU_ROWMS")) {   // the last call's measured cost (EMA)
+        const double m = cc.cpu_ms / (double) cc.dstj.size();
+        if (m > 0.02 && m < 2.0) row_ms = 0.9 * row_ms + 0.1 * m;
+    }
+    if (R == 0 || n < nmin || !x || !im.pool || !im.gpu || !im.gpu->arena.base || im.cfg.saliency) return;
+    Gpu& gp = *im.gpu;
+    const double tp0 = now_ms();
+    const int64_t H = im.g.n_embd, K = im.g.top_k, NE = (int64_t) n * K, NX = im.g.n_experts;
+    std::vector<int32_t> cnt((size_t) NX, 0);
+    for (int64_t j = 0; j < NE; ++j) {
+        if (ids[j] < 0 || ids[j] >= NX) return;
+        ++cnt[(size_t) ids[j]];
+    }
+    std::vector<int32_t> cand;
+    int touched = 0;
+    double stream_bytes = 0;   // what the card streams if the pool takes nothing
+    for (int64_t e = 0; e < NX; ++e) {
+        if (!cnt[(size_t) e]) continue;
+        ++touched;
+        if (gp.cache && !im.cfg.no_cache && gp.cache->slot_of(layer, e) >= 0) continue;   // resident: computed in place
+        stream_bytes += (double) im.bl[(size_t) im.g.cls(layer, e)];
+        if ((R > 0 && cnt[(size_t) e] > R) || !gp.arena.ptr(layer, e)) continue;
+        if (cpu::q2_native_kernels(im.fl[(size_t) im.g.cls(layer, e)].gu_type)) continue;
+        cand.push_back((int32_t) e);
+    }
+    std::sort(cand.begin(), cand.end(), [&](int32_t a, int32_t b) { return cnt[(size_t) a] != cnt[(size_t) b] ? cnt[(size_t) a] < cnt[(size_t) b] : a < b; });
+    if ((int) cand.size() >= touched && !cand.empty()) cand.pop_back();   // the card keeps at least one expert
+    std::vector<int32_t> row0((size_t) NX, -1);   // a CPU expert's first row
+    int64_t nr = 0;
+    size_t nce = 0;
+    for (; nce < cand.size(); ++nce) {
+        const int32_t e = cand[nce];
+        if (nr + cnt[(size_t) e] > maxrows) break;
+        if (R < 0) {
+            const double left = stream_bytes - (double) im.bl[(size_t) im.g.cls(layer, e)];
+            if ((double) (nr + cnt[(size_t) e]) * row_ms > left / (link_gibs * 1073741824.0) * 1000.0) break;
+            stream_bytes = left;
+        }
+        row0[(size_t) e] = (int32_t) nr;
+        nr += cnt[(size_t) e];
+    }
+    cand.resize(nce);
+    if (cand.empty()) return;
+    if (nr > cc.rows_cap) {
+        if (cc.rows) cudaFreeHost(cc.rows);
+        cc.rows = nullptr;
+        cc.rows_cap = std::max<int64_t>(nr, 2048);
+        ck(cudaMallocHost((void**) &cc.rows, (size_t) cc.rows_cap * (size_t) H * 4), "ccpu rows");
+    }
+    // entries -> rows (an expert's rows are consecutive, in token order), and the (token, act format) slots
+    cc.skip.assign((size_t) NE, 0);
+    cc.dstj.assign((size_t) nr, 0);
+    const size_t NF = im.nact_multi_act.size();
+    cc.act_slot.assign((size_t) n * NF, -1);
+    std::vector<int32_t> fill(row0);
+    int32_t nslot = 0;
+    for (int64_t j = 0; j < NE; ++j) {
+        const int32_t e = ids[j];
+        if (row0[(size_t) e] < 0) continue;
+        cc.skip[(size_t) j] = 1;
+        cc.dstj[(size_t) fill[(size_t) e]++] = (int32_t) j;
+        const int ai = nact_act_idx(im, im.fl[(size_t) im.g.cls(layer, e)].gu_act);
+        if (ai < 0) { cc.skip.clear(); return; }   // a format without a multi slot: leave the call to the card
+        int32_t& sl = cc.act_slot[(size_t) (j / K) * NF + (size_t) ai];
+        if (sl < 0) sl = nslot++;
+    }
+    if (cc.acts.size() < (size_t) nslot * cpu::kNativeActBytes) cc.acts.resize((size_t) nslot * cpu::kNativeActBytes);
+    cc.jobs.clear();
+    for (int32_t e : cand) {
+        const cpu::NativeFmt& fc = im.fl[(size_t) im.g.cls(layer, e)];
+        const int ai = nact_act_idx(im, fc.gu_act);
+        const uint8_t* blob = gp.arena.ptr(layer, e);
+        const int32_t r0 = row0[(size_t) e], c = cnt[(size_t) e];
+        for (int32_t at = 0; at < c; at += cpu::MAXT) {
+            cpu::ExpertJobMulti jb;
+            jb.blob = blob;
+            jb.fmt = &fc;
+            jb.nt = std::min<int32_t>(cpu::MAXT, c - at);
+            for (int t = 0; t < jb.nt; ++t) {
+                const int32_t r = r0 + at + t;
+                const int64_t tt = cc.dstj[(size_t) r] / K;
+                jb.nact[t] = cc.acts.data() + (size_t) cc.act_slot[(size_t) tt * NF + (size_t) ai] * cpu::kNativeActBytes;
+                jb.out[t] = cc.rows + (size_t) r * (size_t) H;
+            }
+            cc.jobs.push_back(jb);
+        }
+    }
+    cc.active = true;
+    cc.p_plan += now_ms() - tp0;
+    cc.p_rows += nr; cc.p_exp += (int64_t) cand.size(); cc.p_touched += touched; cc.p_allrows += NE; ++cc.p_calls;
+    Ds41MoeImpl* imp = &im;
+    cc.fut = std::async(std::launch::async, [imp, x, n, NF, H]() {
+        ChunkCpu& c2 = g_ccpu;
+        const double t0 = now_ms();
+        for (int t = 0; t < n; ++t)
+            for (size_t b = 0; b < NF; ++b) {
+                const int32_t sl = c2.act_slot[(size_t) t * NF + b];
+                if (sl < 0) continue;
+                const cpu::NativeFmt* fq = nullptr;   // any class with this activation format
+                for (const cpu::NativeFmt& f : imp->fl) if (f.gu_act == imp->nact_multi_act[b]) { fq = &f; break; }
+                if (fq) cpu::native_quant_act(*fq, x + (size_t) t * (size_t) H, c2.acts.data() + (size_t) sl * cpu::kNativeActBytes);
+            }
+        imp->pool->run_split_multi_native(*c2.jobs[0].fmt, c2.jobs.data(), (int) c2.jobs.size());
+        c2.cpu_ms = now_ms() - t0;
+    });
+    if (prof && cc.p_calls % im.g.n_layers == 0) {
+        std::fprintf(stderr, "chunk cpu: n=%d, per layer %.0f of %.0f touched experts on the CPU (%.1f%% of the rows); pool %.0f ms, plan %.0f ms, the card waited %.0f ms\n",
+                     n, (double) cc.p_exp / cc.p_calls, (double) cc.p_touched / cc.p_calls, 100.0 * cc.p_rows / std::max<int64_t>(1, cc.p_allrows),
+                     cc.p_cpu, row_ms, cc.p_plan, cc.p_wait);
+        cc.p_cpu = cc.p_wait = cc.p_plan = 0;
+        cc.p_rows = cc.p_exp = cc.p_touched = cc.p_calls = cc.p_allrows = 0;
+    }
+}
+
 bool chunk_classes(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, const float* w, const float* x, float* out,
                    void* out_dev, const float* x_dev = nullptr) {
     // chunk_prefetch: make this layer's file-tier experts available in a slab (and start the next layer's read), so
     // the passes below DMA out of pinned memory instead of reading NVMe on their critical path (a no-op when off).
     chunk_pf_prepare(im, layer, n);
+    if (static const bool rh = std::getenv("ALMOND_CHUNK_ROWHIST") != nullptr; rh) {   // local diagnostic: rows per routed expert
+        static int64_t hx[8] = {0}, hr[8] = {0}, calls = 0;   // experts / rows with <=1,2,4,8,16,32,64,inf rows
+        std::vector<int32_t> cnt((size_t) im.g.n_experts, 0);
+        for (int64_t j = 0; j < (int64_t) n * im.g.top_k; ++j) if (ids[j] >= 0 && ids[j] < im.g.n_experts) ++cnt[(size_t) ids[j]];
+        for (int32_t c : cnt) {
+            if (c <= 0) continue;
+            int b = 0;
+            while (b < 7 && c > (1 << b)) ++b;
+            ++hx[b]; hr[b] += c;
+        }
+        if (++calls % im.g.n_layers == 0) {
+            int64_t tx = 0, tr = 0;
+            for (int b = 0; b < 8; ++b) { tx += hx[b]; tr += hr[b]; }
+            std::fprintf(stderr, "chunk rowhist n=%d: %.0f experts/layer touched; cumulative experts%% (rows%%) with <=1,2,4,8,16,32,64 rows:", n, (double) tx / im.g.n_layers);
+            int64_t cx = 0, cr = 0;
+            for (int b = 0; b < 7; ++b) { cx += hx[b]; cr += hr[b]; std::fprintf(stderr, " %.0f(%.1f)", 100.0 * cx / tx, 100.0 * cr / tr); }
+            std::fprintf(stderr, "\n");
+            for (int b = 0; b < 8; ++b) hx[b] = hr[b] = 0;
+        }
+    }
+    if (!x_dev) chunk_cpu_plan(im, layer, n, ids, x);   // local: the few-row experts to the CPU pool (off by default)
+    else g_ccpu.active = false;
     if (!im.g.per_expert()) {
         if (!gpu_run_chunk(im, layer, n, ids, w, x, out, out_dev, -1, true, true, x_dev)) return false;
         chunk_pstage_next(im, layer, n);
@@ -5720,6 +5923,7 @@ bool chunk_classes(Ds41MoeImpl& im, int64_t layer, int n, const int32_t* ids, co
     const int64_t NE = (int64_t) n * im.g.top_k;
     std::vector<int> cl;
     for (int64_t j = 0; j < NE; ++j) {
+        if (g_ccpu.active && g_ccpu.skip[(size_t) j]) continue;
         const int c = im.g.cls(layer, ids[j]);
         if (std::find(cl.begin(), cl.end(), c) == cl.end()) cl.push_back(c);
     }

@@ -23,6 +23,23 @@ void weighted_rows_sum(const float* parts, const float* w, int K, int64_t H, int
     check("weighted_rows_sum");
 }
 
+// local: rows computed on the host (the prompt chunk's CPU share) into their entry rows of parts
+__global__ void scatter_rows_kernel(const float* __restrict__ src, const int32_t* __restrict__ idx, int64_t nr, int64_t H,
+                                    float* __restrict__ parts) {
+    const int64_t total = nr * H;
+    for (int64_t q = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; q < total; q += (int64_t) gridDim.x * blockDim.x) {
+        const int64_t r = q / H, i = q - r * H;
+        parts[(int64_t) idx[r] * H + i] = src[q];
+    }
+}
+
+void scatter_rows(const float* src, const int32_t* idx, int64_t nr, int64_t H, float* parts, void* stream) {
+    const int64_t total = nr * H;
+    const unsigned blocks = (unsigned) std::min<int64_t>((total + 255) / 256, 65535);
+    scatter_rows_kernel<<<blocks, 256, 0, (cudaStream_t) stream>>>(src, idx, nr, H, parts);
+    check("scatter_rows");
+}
+
 // Decode (one token): out[i] = sum over k of w[k] * parts[k][i], k in routing order, accumulated in DOUBLE and rounded
 // once - the host loop it replaces (ds41_moe gpu_run) bit for bit: a float x float product is exact in double, so
 // fused or not the sum is the same; w[k] == 0 (a dropped miss: its row was never computed) is skipped, as there.
