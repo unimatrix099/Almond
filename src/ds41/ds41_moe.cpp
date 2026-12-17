@@ -2260,7 +2260,7 @@ bool Ds41MoeTier::seed_from_ranked(const std::vector<std::pair<int32_t, int32_t>
         std::string terr;
         std::vector<std::thread> th;
         const double t0 = now_ms();
-        const int nth = (int) std::min<size_t>(8, fjobs.size());
+        const int nth = (int) std::min<size_t>(std::getenv("ALMOND_SEED_THREADS") ? (size_t) std::max(1, std::atoi(std::getenv("ALMOND_SEED_THREADS"))) : 16, fjobs.size());
         for (int k = 0; k < nth; ++k)
             th.emplace_back([&]() {
                 uint8_t* buf = nullptr;
@@ -2271,10 +2271,14 @@ bool Ds41MoeTier::seed_from_ranked(const std::vector<std::pair<int32_t, int32_t>
                 for (size_t q; !bad && (q = nx.fetch_add(1)) < fjobs.size();) {
                     const auto& j = fjobs[q];
                     im_->blobs->read(j[1], j[2], buf);
-                    std::lock_guard<std::mutex> lk(mu);   // the cache's counters; the copy is ~0.4 ms of a ~2 ms read
-                    std::string e;
-                    if (!cache.fill_slot_blocking((int32_t) j[0], buf, e, im_->bl[(size_t) im_->g.cls(j[1], j[2])])) {
-                        terr = e;
+                    // local (slow PCIe / NVMe box): buf is pinned (cudaMallocHost), so copy it straight to the slot
+                    // outside the lock - fill_slot_blocking's staging memcpy + blocking copy under one mutex
+                    // serialized all readers (seed 9.2 s for 16 GiB)
+                    uint8_t* dst = cache.device_slot((int32_t) j[0]);
+                    const size_t nb = (size_t) im_->bl[(size_t) im_->g.cls(j[1], j[2])];
+                    if (!dst || cudaMemcpy(dst, buf, nb, cudaMemcpyHostToDevice) != cudaSuccess) {
+                        std::lock_guard<std::mutex> lk(mu);
+                        terr = "seed: slot copy failed";
                         bad = true;
                     }
                 }
@@ -5975,7 +5979,7 @@ bool Ds41MoeTier::reclaim_cache(std::string& err) {
     std::string terr;
     std::vector<std::thread> th;
     const double t0 = now_ms();
-    const int nth = (int) std::min<size_t>(8, fjobs.size());
+    const int nth = (int) std::min<size_t>(std::getenv("ALMOND_SEED_THREADS") ? (size_t) std::max(1, std::atoi(std::getenv("ALMOND_SEED_THREADS"))) : 16, fjobs.size());
     for (int k = 0; k < nth; ++k)
         th.emplace_back([&]() {
             uint8_t* buf = nullptr;
@@ -5983,9 +5987,12 @@ bool Ds41MoeTier::reclaim_cache(std::string& err) {
             for (size_t q; !bad && (q = nx.fetch_add(1)) < fjobs.size();) {
                 const auto& j = fjobs[q];
                 im.blobs->read(j[1], j[2], buf);
-                std::lock_guard<std::mutex> lk(mu);
-                std::string e;
-                if (!cache.fill_slot_blocking((int32_t) j[0], buf, e, im.bl[(size_t) im.g.cls(j[1], j[2])])) { terr = e; bad = true; }
+                uint8_t* dst = cache.device_slot((int32_t) j[0]);   // local: pinned buf straight to the slot, no lock (see the seed)
+                const size_t nb = (size_t) im.bl[(size_t) im.g.cls(j[1], j[2])];
+                if (!dst || cudaMemcpy(dst, buf, nb, cudaMemcpyHostToDevice) != cudaSuccess) {
+                    std::lock_guard<std::mutex> lk(mu);
+                    terr = "reclaim: slot copy failed"; bad = true;
+                }
             }
             cudaFreeHost(buf);
         });
